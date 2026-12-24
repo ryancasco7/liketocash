@@ -131,6 +131,18 @@ export default function App(){
  }
 
  useEffect(()=>{
+  const flushQueuedTapSave=()=>{
+   if(queuePersistTimerRef.current===undefined)return;
+   window.clearTimeout(queuePersistTimerRef.current);
+   queuePersistTimerRef.current=undefined;
+   const userId=session?.user?.id;
+   if(userId)persistTapQueue(userId);
+  };
+  window.addEventListener("pagehide",flushQueuedTapSave);
+  return()=>window.removeEventListener("pagehide",flushQueuedTapSave);
+ },[session?.user?.id]);
+
+ useEffect(()=>{
   const incomingReferral=new URLSearchParams(window.location.search).get("ref");
   if(incomingReferral)setSignupReferral(incomingReferral.trim().toUpperCase());
  },[]);
