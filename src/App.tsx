@@ -33,6 +33,13 @@ export default function App(){
  const [adminPayoutReference,setAdminPayoutReference]=useState("");
  const [adminWithdrawalNote,setAdminWithdrawalNote]=useState("");
  const [popup,setPopup]=useState<{title:string;message:string;kind:"success"|"error"|"info"}|null>(null);
+ const [promoCodeInput,setPromoCodeInput]=useState("");
+ const [promoTapValue,setPromoTapValue]=useState("10000");
+ const [promoSlots,setPromoSlots]=useState("1");
+ const [promoDurationHours,setPromoDurationHours]=useState("24");
+ const [promoCodes,setPromoCodes]=useState<any[]>([]);
+ const [promoBusy,setPromoBusy]=useState(false);
+ const [createdPromoCode,setCreatedPromoCode]=useState<any>(null);
  const showFeedback=(title:string,message:string,kind:"success"|"error"|"info"="info")=>{
   setNotice(message);
   setPopup({title,message,kind});
@@ -338,6 +345,7 @@ export default function App(){
   if(!error)setWithdrawalRows(data??[]);
  }
  useEffect(()=>{if(activeView==="withdrawals"&&session?.user?.id)void loadUserWithdrawals();},[activeView,session?.user?.id]);
+ useEffect(()=>{if(activeView==="admin"&&adminData?.role==="admin")void loadPromoCodes();},[activeView,adminData?.role]);
  async function submitWithdrawal(){
   if(!supabase||!session?.user?.id){setPopup({title:"Sign in required",message:"Please sign in before requesting a withdrawal.",kind:"info"});return;}
   const requestedAmount=Number(withdrawalAmount);
@@ -371,6 +379,33 @@ export default function App(){
   if(!reloadError&&data?.role)setAdminData(data);
   setWithdrawalBusy(false);
   if(session?.user?.id)await refreshWallet(session.user.id);
+ }
+ async function redeemPromoCode(){
+  if(!supabase||!session?.user?.id){showFeedback("Sign in required","Sign in before redeeming a promo code.","info");return;}
+  const code=promoCodeInput.trim();
+  if(!/^\\d{6}$/.test(code)){showFeedback("Invalid code","Enter the 6-digit code provided by the administrator.","error");return;}
+  setPromoBusy(true);
+  const {data,error}=await supabase.rpc("redeem_promo_code",{p_code:code});
+  setPromoBusy(false);
+  if(error){showFeedback("Code redemption failed",error.message,"error");return;}
+  setPromoCodeInput("");
+  await refreshWallet(session.user.id);
+  showFeedback("Code redeemed!",Number(data?.taps_awarded??0).toLocaleString()+" bonus taps were converted to "+php(Number(data?.reward_amount??0))+" and added to your wallet.","success");
+ }
+ async function loadPromoCodes(){
+  if(!supabase)return;
+  const {data,error}=await supabase.rpc("admin_list_promo_codes");
+  if(!error)setPromoCodes(Array.isArray(data)?data:[]);
+ }
+ async function createPromoCode(){
+  if(!supabase)return;
+  setPromoBusy(true);setCreatedPromoCode(null);
+  const {data,error}=await supabase.rpc("admin_create_promo_code",{p_tap_value:Number(promoTapValue),p_slots:Number(promoSlots),p_duration_hours:Number(promoDurationHours)});
+  setPromoBusy(false);
+  if(error){showFeedback("Code creation failed",error.message,"error");return;}
+  setCreatedPromoCode(data);
+  await loadPromoCodes();
+  showFeedback("Promo code created","Your 6-digit code is ready. Copy it and share it with eligible users.","success");
  }
  function heartTap(){
   if(!session?.user){showFeedback("Sign in to earn","Guest taps are not credited. Sign in or create an account to start earning.","info");return;}
@@ -442,6 +477,7 @@ export default function App(){
     {activeView==="dashboard"&&<>
      <div className="mb-6"><p className="text-sm text-gray-500">Welcome to your rewards workspace.</p><h2 className="mt-1 text-2xl font-black text-gray-900">Your earning overview</h2></div>
      <section className="panel mb-5 flex flex-wrap items-center justify-between gap-4 border border-amber-100 p-5 sm:p-6"><div className="flex items-center gap-3"><div className="rounded-2xl bg-amber-50 p-3 text-amber-600"><Gift size={26}/></div><div><p className="font-bold text-gray-900">Daily login reward</p><p className="text-sm text-gray-600">{dailyBonusMessage}</p></div></div><span className="rounded-full bg-amber-50 px-4 py-2 text-sm font-black text-amber-700">₱0.50 / day</span></section>
+     {session&&<section className="panel mb-5 p-5 sm:p-6"><div className="flex items-center gap-3"><div className="rounded-xl bg-amber-50 p-3 text-amber-600"><Gift size={22}/></div><div><h3 className="font-bold text-gray-900">Redeem a reward code</h3><p className="text-sm text-gray-500">Enter a 6-digit code from the administrator.</p></div></div><form className="mt-4 flex flex-col gap-2 sm:flex-row" onSubmit={e=>{e.preventDefault();void redeemPromoCode();}}><input aria-label="Six-digit reward code" inputMode="numeric" pattern="[0-9]{6}" maxLength={6} value={promoCodeInput} onChange={e=>setPromoCodeInput(e.target.value.replace(/\\D/g,"").slice(0,6))} placeholder="000000" className="min-w-0 flex-1 rounded-xl border border-rose-200 px-4 py-3 text-center font-mono text-xl tracking-[0.35em]"/><button disabled={promoBusy||promoCodeInput.length!==6} className="rounded-xl bg-rose-600 px-5 py-3 font-bold text-white disabled:opacity-50">{promoBusy?"Checking…":"Redeem code"}</button></form><p className="mt-2 text-xs text-gray-500">Each code can be redeemed once per account, while slots remain and before it expires.</p></section>}
      <div className="grid gap-4 md:grid-cols-2">
       <section className="panel p-5 sm:p-6"><div className="flex items-center justify-between"><div><p className="text-xs font-bold tracking-wide text-rose-600">AVAILABLE BALANCE</p><h2 className="mt-2 text-3xl font-black text-gray-900">{php(Number(wallet?.available_balance??0))}</h2><p className="mt-1 text-sm text-gray-500">Lifetime earned: {php(Number(wallet?.lifetime_earned??0))}</p></div><div className="rounded-2xl bg-rose-50 p-3 text-rose-600"><Wallet size={28}/></div></div></section>
       <section className="panel p-5 sm:p-6"><p className="text-xs font-bold tracking-wide text-rose-600">TAP ACTIVITY</p><div className="mt-2 flex items-end justify-between"><div><p className="text-3xl font-black text-gray-900">{dailyTapCount.toLocaleString()}</p><p className="text-sm text-gray-500">Total taps today</p></div><div className="rounded-2xl bg-rose-50 p-3 text-rose-600"><MousePointerClick size={28}/></div></div><p className="mt-3 text-xs text-gray-500">{pendingTaps.toLocaleString()} pending taps · total taps today</p></section>
@@ -483,6 +519,19 @@ export default function App(){
      </>:<div className="panel p-5 text-sm text-gray-500">{adminLoading?"Loading platform insights…":adminError||"Insights are currently unavailable."}</div>}
     </section>}
     {activeView==="admin"&&session&&adminData?.role==="admin"&&<section className="panel p-5 sm:p-7"><div className="flex flex-wrap items-center justify-between gap-3"><div><p className="text-xs font-bold uppercase tracking-wide text-rose-600">Administration</p><h2 className="text-2xl font-black text-gray-900">Admin dashboard</h2><p className="text-sm text-gray-500">Secure account overview and platform monitoring.</p></div><span className="rounded-full bg-emerald-50 px-3 py-1 text-xs font-bold text-emerald-700">ADMIN ACCESS</span></div>{adminData?.metrics?<><div className="mt-5 grid grid-cols-2 gap-3 md:grid-cols-3">{[["Total users",adminData.metrics.totalUsers],["Lifetime earned",php(adminData.metrics.lifetimeEarned)],["Available wallet funds",php(adminData.metrics.availableBalance)],["Pending withdrawals",php(adminData.metrics.pendingWithdrawal)],["Platform reserve",php(adminData.metrics.platformReserve)]].map(([label,value])=><div key={String(label)} className="rounded-xl bg-rose-50 p-4"><p className="text-xs text-gray-500">{label}</p><p className="mt-1 break-words text-xl font-black text-gray-900">{value}</p></div>)}</div>
+<section className="mt-7 rounded-2xl border border-rose-100 p-5">
+ <div><h3 className="text-lg font-black text-gray-900">Reward code generator</h3><p className="mt-1 text-sm text-gray-500">Create a 6-digit code with a fixed bonus tap value, redemption slots, and expiry duration.</p></div>
+ <form className="mt-4 grid gap-3 sm:grid-cols-2" onSubmit={e=>{e.preventDefault();void createPromoCode();}}>
+  <label className="text-sm font-semibold text-gray-700">Value (taps: 10,000–1,000,000)<input type="number" min="10000" max="1000000" step="1" required value={promoTapValue} onChange={e=>setPromoTapValue(e.target.value)} className="mt-1 w-full rounded-xl border border-rose-200 px-3 py-3"/></label>
+  <label className="text-sm font-semibold text-gray-700">Number of slots<input type="number" min="1" max="100000" step="1" required value={promoSlots} onChange={e=>setPromoSlots(e.target.value)} className="mt-1 w-full rounded-xl border border-rose-200 px-3 py-3"/></label>
+  <label className="text-sm font-semibold text-gray-700">Duration (hours)<input type="number" min="1" max="8760" step="1" required value={promoDurationHours} onChange={e=>setPromoDurationHours(e.target.value)} className="mt-1 w-full rounded-xl border border-rose-200 px-3 py-3"/></label>
+  <div className="flex items-end"><button disabled={promoBusy} className="w-full rounded-xl bg-rose-600 px-4 py-3 font-bold text-white disabled:opacity-50">{promoBusy?"Generating…":"Generate 6-digit code"}</button></div>
+ </form>
+ {createdPromoCode&&<div className="mt-4 rounded-xl bg-emerald-50 p-4"><p className="text-xs font-bold uppercase text-emerald-700">New code — copy before leaving</p><div className="mt-2 flex flex-wrap items-center justify-between gap-2"><strong className="font-mono text-3xl tracking-[0.25em] text-gray-900">{createdPromoCode.code}</strong><button onClick={()=>void navigator.clipboard.writeText(createdPromoCode.code).then(()=>showFeedback("Copied","Promo code copied to clipboard.","success")).catch(()=>showFeedback("Copy failed","Please copy the code manually.","error"))} className="rounded-lg border border-emerald-200 bg-white px-3 py-2 text-sm font-bold text-emerald-800">Copy code</button></div><p className="mt-2 text-xs text-emerald-800">{Number(createdPromoCode.tap_value).toLocaleString()} taps · {createdPromoCode.slots} slots · expires {new Date(createdPromoCode.expires_at).toLocaleString()}</p></div>}
+ <div className="mt-5 flex items-center justify-between"><h4 className="font-bold text-gray-900">Created codes</h4><button onClick={()=>void loadPromoCodes()} className="text-sm font-bold text-rose-600">Refresh</button></div>
+ <div className="mt-3 space-y-2">{promoCodes.length?promoCodes.map(row=><div key={row.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-gray-50 p-3"><div><p className="font-mono text-lg font-black tracking-widest text-gray-900">{row.code}</p><p className="text-xs text-gray-500">{Number(row.tap_value).toLocaleString()} taps · {row.redemption_count}/{row.max_redemptions} slots used · {row.duration_hours}h duration</p><p className="text-xs text-gray-500">Expires {new Date(row.expires_at).toLocaleString()}</p></div><span className={"rounded-full px-3 py-1 text-xs font-bold "+(row.is_active&&new Date(row.expires_at)>new Date()&&row.redemption_count<row.max_redemptions?"bg-emerald-100 text-emerald-700":"bg-gray-200 text-gray-600")}>{!row.is_active?"Inactive":new Date(row.expires_at)<=new Date()?"Expired":row.redemption_count>=row.max_redemptions?"Fully redeemed":"Active"}</span></div>):<p className="rounded-xl bg-gray-50 p-3 text-sm text-gray-500">No reward codes created yet.</p>}</div>
+ <p className="mt-3 text-xs leading-5 text-gray-500">Bonus tap value is converted at the current rate of ₱0.0001 per tap and credited to the user's wallet. It does not increase verified game-tap analytics or generate referral commissions.</p>
+</section>
 {adminData.tapAnalytics&&<section className="mt-7 space-y-5">
  <div><div className="mb-3 flex items-center gap-2"><Heart className="text-rose-600" size={20}/><h3 className="text-lg font-black text-gray-900">Tap Analytics</h3></div>
  <div className="rounded-2xl bg-rose-600 p-5 text-white"><p className="text-xs font-bold uppercase tracking-wide text-rose-100">Overall verified heart taps</p><p className="mt-2 text-3xl font-black">{Number(adminData.tapAnalytics.overall?.total_taps??0).toLocaleString()}</p></div></div>
