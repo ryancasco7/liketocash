@@ -1,0 +1,1 @@
+@tailwind base; @tailwind components; @tailwind utilities; :root{font-family:Inter,ui-sans-serif,system-ui,sans-serif;color:#1f2937;background:#fff7f8;font-synthesis:none}*{box-sizing:border-box}body{margin:0;min-width:320px;min-height:100vh}button,input{font:inherit}.panel{background:white;border:1px solid #ffe4e6;border-radius:1.25rem;box-shadow:0 10px 35px rgba(159,18,57,.06)}
