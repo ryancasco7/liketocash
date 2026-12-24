@@ -187,7 +187,7 @@ export default function App(){
    {session?<button onClick={()=>void signOut()} className="flex items-center gap-2 rounded-xl border bg-white px-3 py-2 text-sm"><LogOut size={16}/>Sign out</button>:<span className="text-sm text-gray-500">Heart Tap Rewards</span>}
   </header>
 
-  {session&&<section className="mt-6 panel p-5 sm:p-7">
+  {session&&adminData?.role==="admin"&&<section className="mt-6 panel p-5 sm:p-7">
    <div className="flex flex-wrap items-center justify-between gap-3">
     <div><p className="text-xs font-bold uppercase tracking-wide text-rose-600">Administration</p><h2 className="text-2xl font-black">Admin dashboard</h2><p className="text-sm text-gray-500">Secure account overview and platform monitoring.</p></div>
     {adminData?<span className="rounded-full bg-emerald-50 px-3 py-1 text-xs font-bold text-emerald-700">{String(adminData.role).toUpperCase()} ACCESS</span>:adminLoading?<span className="text-sm text-gray-500">Checking admin access…</span>:null}
