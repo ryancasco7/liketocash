@@ -20,6 +20,7 @@ export default function App(){
  const [acceptedTaps,setAcceptedTaps]=useState(0);
  const [sessionReady,setSessionReady]=useState(false);
  const pendingRef=useRef(0);
+ const visitTapsRef=useRef(0);
  const tapSessionRef=useRef("");
  const lastBatchAtRef=useRef(0);
  const retryRef=useRef<RetryBatch|null>(null);
@@ -47,6 +48,16 @@ export default function App(){
    else{setWallet(null);setRefCode("");}
   });
   return()=>subscription.unsubscribe();
+ },[]);
+
+ // Keep rapid tap input in refs; publish counter changes at a steady cadence instead of
+ // forcing the entire dashboard to render for every physical tap.
+ useEffect(()=>{
+  const ticker=window.setInterval(()=>{
+   setPendingTaps(current=>current===pendingRef.current?current:pendingRef.current);
+   setLocalTaps(current=>current===visitTapsRef.current?current:visitTapsRef.current);
+  },100);
+  return()=>window.clearInterval(ticker);
  },[]);
 
  useEffect(()=>{
@@ -146,8 +157,8 @@ export default function App(){
   if(!session?.user){setNotice("Sign in first. Guest taps are never credited.");return;}
   if(!sessionReady){setNotice("Your secure tap session is starting. Please wait a moment.");return;}
   pendingRef.current+=1;
-  setPendingTaps(pendingRef.current);
-  setLocalTaps(n=>n+1);
+  visitTapsRef.current+=1;
+  if(typeof navigator!=="undefined"&&"vibrate" in navigator)navigator.vibrate?.(8);
  }
 
  return <main className="mx-auto max-w-5xl px-4 py-6 sm:px-6">
@@ -161,9 +172,10 @@ export default function App(){
     <div className="flex justify-between"><div><p className="text-sm font-bold text-rose-600">AVAILABLE BALANCE</p><h2 className="mt-1 text-3xl font-black">{php(Number(wallet?.available_balance??0))}</h2><p className="text-sm text-gray-500">Lifetime earned: {php(Number(wallet?.lifetime_earned??0))}</p></div><Wallet className="text-rose-500" size={34}/></div>
     <div className="my-5 rounded-2xl bg-gradient-to-br from-rose-600 to-pink-500 p-6 text-center text-white">
      <p className="font-semibold">TAP THE HEART</p>
-     <button aria-label="Tap heart" disabled={!session||!sessionReady} onClick={heartTap} className="mx-auto my-4 flex h-36 w-36 items-center justify-center rounded-full border-8 border-white/30 bg-white/15 shadow-xl transition active:scale-95 disabled:opacity-50"><Heart size={78} fill="white"/></button>
+     <button aria-label="Tap heart" aria-describedby="tap-help" disabled={!session||!sessionReady} onPointerDown={event=>{event.preventDefault();heartTap();}} onClick={event=>{if(event.detail===0)heartTap();}} className="tap-button mx-auto my-4 flex h-36 w-36 items-center justify-center rounded-full border-8 border-white/30 bg-white/15 shadow-xl disabled:opacity-50"><Heart className="tap-heart" size={78} fill="white"/></button>
+     <span id="tap-help" className="sr-only">Tap or press Enter or Space to record a tap.</span>
      <p className="text-2xl font-black">{acceptedTaps.toLocaleString()} <span className="text-base font-medium">verified taps</span></p>
-     <p className="mt-1 text-xs text-rose-100">{pendingTaps.toLocaleString()} pending · {localTaps.toLocaleString()} taps this visit</p>
+     <p className="mt-1 text-xs text-rose-100" aria-live="polite">{pendingTaps.toLocaleString()} pending · {localTaps.toLocaleString()} taps this visit</p>
      <p className="mt-2 text-xs text-rose-100">{sessionReady?"Secure session active":session?"Starting secure session…":"Sign in to start tapping"}</p>
     </div>
     <div className="rounded-xl bg-amber-50 p-3 text-xs text-amber-800">₱0.0001 per valid server-accepted tap. No daily cap; anti-bot rate limits still apply.</div>
