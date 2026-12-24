@@ -158,6 +158,20 @@ export default function App(){
  },[]);
 
  useEffect(()=>{
+  if(!session?.user?.id)return;
+  const dayFormatter=new Intl.DateTimeFormat("en-CA",{timeZone:"Asia/Manila",year:"numeric",month:"2-digit",day:"2-digit"});
+  let currentDay=dayFormatter.format(new Date());
+  const timer=window.setInterval(()=>{
+   const nextDay=dayFormatter.format(new Date());
+   if(nextDay!==currentDay){
+    currentDay=nextDay;
+    void refreshDailyTapCount();
+   }
+  },30000);
+  return()=>window.clearInterval(timer);
+ },[session?.user?.id]);
+
+ useEffect(()=>{
   const userId=session?.user?.id;
   if(!supabase||!userId){
    tapSessionRef.current="";
