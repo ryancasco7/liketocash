@@ -21,9 +21,8 @@ export default function App(){
  const [busy,setBusy]=useState(false);
  const [activeView,setActiveView]=useState<"dashboard"|"referrals"|"withdrawals"|"security"|"admin"|"offers"|"insights">("dashboard");
  const [mobileNavOpen,setMobileNavOpen]=useState(false);
- const [localTaps,setLocalTaps]=useState(0);
  const [pendingTaps,setPendingTaps]=useState(0);
- const [acceptedTaps,setAcceptedTaps]=useState(0);
+ const [dailyTapCount,setDailyTapCount]=useState(0);
  const [sessionReady,setSessionReady]=useState(false);
  const [dailyBonusMessage,setDailyBonusMessage]=useState("Sign in to receive your daily ₱0.50 bonus.");
  const [withdrawalAmount,setWithdrawalAmount]=useState("100");
@@ -36,12 +35,23 @@ export default function App(){
  const adsenseClient=((import.meta.env.VITE_ADSENSE_CLIENT_ID as string|undefined)?.trim()||"ca-pub-8391063969377098");
  const adsenseSlot=(import.meta.env.VITE_ADSENSE_UPDATES_SLOT_ID as string|undefined)?.trim();
  const pendingRef=useRef(0);
- const visitTapsRef=useRef(0);
  const tapSessionRef=useRef("");
  const lastBatchAtRef=useRef(0);
  const retryRef=useRef<RetryBatch|null>(null);
  const flushBusyRef=useRef(false);
  const lastWalletSyncAtRef=useRef(0);
+ function persistTapQueue(userId:string){
+  try{
+   localStorage.setItem("liketocash:tap-queue:"+userId,JSON.stringify({pending:pendingRef.current,retry:retryRef.current}));
+  }catch{
+   // Keep tapping available if browser storage is disabled.
+  }
+ }
+ async function refreshDailyTapCount(userId:string){
+  if(!supabase)return;
+  const {data,error}=await supabase.rpc("get_my_daily_tap_count");
+  if(!error)setDailyTapCount(Number(data??0));
+ }
 
  async function refreshWallet(id:string){
   if(!supabase)return;
@@ -143,7 +153,6 @@ export default function App(){
  useEffect(()=>{
   const ticker=window.setInterval(()=>{
    setPendingTaps(current=>current===pendingRef.current?current:pendingRef.current);
-   setLocalTaps(current=>current===visitTapsRef.current?current:visitTapsRef.current);
   },100);
   return()=>window.clearInterval(ticker);
  },[]);
@@ -155,10 +164,24 @@ export default function App(){
    pendingRef.current=0;
    retryRef.current=null;
    setPendingTaps(0);
+   setDailyTapCount(0);
    setSessionReady(false);
    return;
   }
   let cancelled=false;
+  try{
+   const saved=JSON.parse(localStorage.getItem("liketocash:tap-queue:"+userId)||"null");
+   const savedPending=Number(saved?.pending);
+   pendingRef.current=Number.isSafeInteger(savedPending)&&savedPending>0?Math.min(savedPending,1000000):0;
+   const savedRetry=saved?.retry;
+   retryRef.current=savedRetry&&typeof savedRetry.key==="string"&&Number.isSafeInteger(savedRetry.count)&&savedRetry.count>0&&savedRetry.count<=100&&savedRetry.count<=pendingRef.current
+    ?{key:savedRetry.key,count:savedRetry.count}:null;
+  }catch{
+   pendingRef.current=0;
+   retryRef.current=null;
+  }
+  setPendingTaps(pendingRef.current);
+  void refreshDailyTapCount(userId);
   let timer:number|undefined;
   async function begin(){
    setSessionReady(false);
@@ -185,6 +208,7 @@ export default function App(){
     if(count<1)return;
     batch={key:crypto.randomUUID(),count};
     retryRef.current=batch;
+    persistTapQueue(userId);
    }
    flushBusyRef.current=true;
    try{
@@ -198,8 +222,11 @@ export default function App(){
     if(data?.accepted===true){
      pendingRef.current=Math.max(0,pendingRef.current-batch.count);
      setPendingTaps(pendingRef.current);
-     setAcceptedTaps(n=>n+Number(data.accepted_taps??batch!.count));
+     const acceptedCount=Number(data.accepted_taps??batch!.count);
+     if(data.duplicate)void refreshDailyTapCount(userId);
+     else setDailyTapCount(current=>current+acceptedCount);
      retryRef.current=null;
+     persistTapQueue(userId);
      lastBatchAtRef.current=Date.now();
      const playerReward=Number(data.player_reward??0);
      if(!data.duplicate&&Number.isFinite(playerReward)&&playerReward>=0){
@@ -319,7 +346,8 @@ export default function App(){
   if(!session?.user){setNotice("Sign in first. Guest taps are never credited.");return;}
   if(!sessionReady){setNotice("Your secure tap session is starting. Please wait a moment.");return;}
   pendingRef.current+=1;
-  visitTapsRef.current+=1;
+  setPendingTaps(pendingRef.current);
+  persistTapQueue(session.user.id);
   if(typeof navigator!=="undefined"&&"vibrate" in navigator)navigator.vibrate?.(8);
  }
 
@@ -386,7 +414,7 @@ export default function App(){
      <section className="panel mb-5 flex flex-wrap items-center justify-between gap-4 border border-amber-100 p-5 sm:p-6"><div className="flex items-center gap-3"><div className="rounded-2xl bg-amber-50 p-3 text-amber-600"><Gift size={26}/></div><div><p className="font-bold text-gray-900">Daily login reward</p><p className="text-sm text-gray-600">{dailyBonusMessage}</p></div></div><span className="rounded-full bg-amber-50 px-4 py-2 text-sm font-black text-amber-700">₱0.50 / day</span></section>
      <div className="grid gap-4 md:grid-cols-2">
       <section className="panel p-5 sm:p-6"><div className="flex items-center justify-between"><div><p className="text-xs font-bold tracking-wide text-rose-600">AVAILABLE BALANCE</p><h2 className="mt-2 text-3xl font-black text-gray-900">{php(Number(wallet?.available_balance??0))}</h2><p className="mt-1 text-sm text-gray-500">Lifetime earned: {php(Number(wallet?.lifetime_earned??0))}</p></div><div className="rounded-2xl bg-rose-50 p-3 text-rose-600"><Wallet size={28}/></div></div></section>
-      <section className="panel p-5 sm:p-6"><p className="text-xs font-bold tracking-wide text-rose-600">TAP ACTIVITY</p><div className="mt-2 flex items-end justify-between"><div><p className="text-3xl font-black text-gray-900">{acceptedTaps.toLocaleString()}</p><p className="text-sm text-gray-500">Verified taps this visit</p></div><div className="rounded-2xl bg-rose-50 p-3 text-rose-600"><MousePointerClick size={28}/></div></div><p className="mt-3 text-xs text-gray-500">{pendingTaps.toLocaleString()} pending · {localTaps.toLocaleString()} total taps this visit</p></section>
+      <section className="panel p-5 sm:p-6"><p className="text-xs font-bold tracking-wide text-rose-600">TAP ACTIVITY</p><div className="mt-2 flex items-end justify-between"><div><p className="text-3xl font-black text-gray-900">{dailyTapCount.toLocaleString()}</p><p className="text-sm text-gray-500">Total taps today</p></div><div className="rounded-2xl bg-rose-50 p-3 text-rose-600"><MousePointerClick size={28}/></div></div><p className="mt-3 text-xs text-gray-500">{pendingTaps.toLocaleString()} pending taps · total taps today</p></section>
      </div>
      <section className="panel mt-5 p-5 sm:p-7">
       <div className="mb-4 flex flex-wrap items-center justify-between gap-2"><div><p className="text-xs font-bold uppercase tracking-wide text-rose-600">Tap-to-earn game</p><h3 className="text-xl font-black text-gray-900">Tap the heart</h3></div><span className={`rounded-full px-3 py-1 text-xs font-bold ${sessionReady?"bg-emerald-50 text-emerald-700":"bg-amber-50 text-amber-700"}`}>{sessionReady?"Secure session active":session?"Starting secure session…":"Sign in required"}</span></div>
@@ -394,8 +422,8 @@ export default function App(){
        <p className="font-semibold">EVERY VALID TAP COUNTS</p>
        <button aria-label="Tap heart" aria-describedby="tap-help" disabled={!session||!sessionReady} onPointerDown={event=>{event.preventDefault();heartTap();}} onClick={event=>{if(event.detail===0)heartTap();}} className="tap-button mx-auto my-5 flex h-36 w-36 items-center justify-center rounded-full border-8 border-white/30 bg-white/15 shadow-xl disabled:opacity-50"><Heart className="tap-heart" size={78} fill="white"/></button>
        <span id="tap-help" className="sr-only">Tap or press Enter or Space to record a tap.</span>
-       <p className="text-2xl font-black">{acceptedTaps.toLocaleString()} <span className="text-base font-medium">verified taps</span></p>
-       <p className="mt-1 text-xs text-rose-100">{pendingTaps.toLocaleString()} pending · {localTaps.toLocaleString()} taps this visit</p>
+       <p className="text-2xl font-black">{dailyTapCount.toLocaleString()} <span className="text-base font-medium">taps today</span></p>
+       <p className="mt-1 text-xs text-rose-100">{pendingTaps.toLocaleString()} pending taps · saved across refreshes</p>
        <p className="mt-2 text-xs text-rose-100">{sessionReady?"Your secure tap session is ready":session?"Please wait while your secure session starts":"Sign in to start tapping"}</p>
       </div>
       <div className="mt-4 rounded-xl bg-amber-50 p-3 text-xs text-amber-800">₱0.0001 per valid server-accepted tap. No daily cap; anti-bot rate limits still apply.</div>
