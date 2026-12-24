@@ -166,7 +166,7 @@ export default function App(){
   if(!supabase||!userId)return;
   let cancelled=false;
   (async()=>{
-   const {data,error}=await supabase!.rpc("claim_daily_login_reward");
+   const {error}=await supabase!.rpc("claim_daily_login_reward");
    if(cancelled)return;
    if(error){
     console.error("Automatic daily login reward could not be confirmed:",error.message);
