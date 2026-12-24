@@ -26,7 +26,7 @@ Deno.serve(async (req) => {
     return new Response(JSON.stringify({ error: "Forbidden" }), { status: 403, headers: { ...cors, "Content-Type": "application/json" } });
   }
 
-  const [users, taps, withdrawals, wallets, reserve, recent, tapAnalytics, withdrawalDetails] = await Promise.all([
+  const [users, taps, withdrawals, wallets, reserve, recent, tapAnalytics, withdrawalDetails, financialOverview, fraudOverview] = await Promise.all([
     admin.from("profiles").select("id", { count: "exact", head: true }),
     admin.from("tap_events").select("id", { count: "exact", head: true }),
     admin.from("withdrawals").select("id, amount, status, requested_at", { count: "exact" }).order("requested_at", { ascending: false }).limit(20),
@@ -35,9 +35,11 @@ Deno.serve(async (req) => {
     admin.from("transactions").select("amount, transaction_type, status, created_at").order("created_at", { ascending: false }).limit(10),
     userClient.rpc("admin_tap_analytics"),
     userClient.rpc("admin_list_withdrawals", { p_admin_id: user.id }),
+    userClient.rpc("admin_financial_overview"),
+    userClient.rpc("admin_fraud_overview"),
   ]);
 
-  const firstError = [users.error, taps.error, withdrawals.error, wallets.error, reserve.error, recent.error, tapAnalytics.error, withdrawalDetails.error].find(Boolean);
+  const firstError = [users.error, taps.error, withdrawals.error, wallets.error, reserve.error, recent.error, tapAnalytics.error, withdrawalDetails.error, financialOverview.error, fraudOverview.error].find(Boolean);
   if (firstError) return new Response(JSON.stringify({ error: "Could not load admin metrics", detail: firstError.message }), { status: 500, headers: { ...cors, "Content-Type": "application/json" } });
 
   const totals = (wallets.data ?? []).reduce((a, w) => ({
@@ -65,5 +67,7 @@ Deno.serve(async (req) => {
     })),
     recentTransactions: recent.data ?? [],
     tapAnalytics: tapAnalytics.data ?? null,
+    financialOverview: financialOverview.data ?? null,
+    fraudOverview: fraudOverview.data ?? null,
   }), { headers: { ...cors, "Content-Type": "application/json" } });
 });
