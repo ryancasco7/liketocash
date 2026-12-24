@@ -25,7 +25,7 @@ export default function App(){
  const [acceptedTaps,setAcceptedTaps]=useState(0);
  const [sessionReady,setSessionReady]=useState(false);
  const [dailyBonusMessage,setDailyBonusMessage]=useState("Sign in to receive your daily ₱0.50 bonus.");
- const adsenseClient=(import.meta.env.VITE_ADSENSE_CLIENT_ID as string|undefined)?.trim();
+ const adsenseClient=((import.meta.env.VITE_ADSENSE_CLIENT_ID as string|undefined)?.trim()||"ca-pub-8391063969377098");
  const adsenseSlot=(import.meta.env.VITE_ADSENSE_UPDATES_SLOT_ID as string|undefined)?.trim();
  const pendingRef=useRef(0);
  const visitTapsRef=useRef(0);
