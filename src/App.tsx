@@ -270,6 +270,35 @@ export default function App(){
    setBusy(false);
   }
  }
+ async function loadUserWithdrawals(){
+  if(!supabase||!session?.user?.id){setWithdrawalRows([]);return;}
+  const {data,error}=await supabase.from("withdrawals").select("id,amount,payout_method,status,requested_at,admin_note,payout_reference").eq("user_id",session.user.id).order("requested_at",{ascending:false}).limit(20);
+  if(!error)setWithdrawalRows(data??[]);
+ }
+ useEffect(()=>{if(activeView==="withdrawals"&&session?.user?.id)void loadUserWithdrawals();},[activeView,session?.user?.id]);
+ async function submitWithdrawal(){
+  if(!supabase||!session?.user?.id){setNotice("Sign in before requesting a withdrawal.");return;}
+  setWithdrawalBusy(true);
+  const {error}=await supabase.rpc("request_gcash_withdrawal",{p_amount:Number(withdrawalAmount),p_account_name:gcashName,p_gcash_number:gcashNumber});
+  setWithdrawalBusy(false);
+  if(error){setNotice("Withdrawal request failed: "+error.message);return;}
+  setNotice("GCash withdrawal request submitted. Your funds are reserved pending admin review.");
+  setGcashName("");setGcashNumber("");setWithdrawalAmount("100");
+  await Promise.all([refresh(session.user.id),loadUserWithdrawals()]);
+ }
+ async function reviewWithdrawal(id:string,action:"approve"|"reject"|"paid"){
+  if(!supabase)return;
+  if(action==="paid"&&!adminPayoutReference.trim()){setNotice("Enter the GCash transaction reference before marking a request paid.");return;}
+  setWithdrawalBusy(true);
+  const {error}=await supabase.rpc("admin_review_withdrawal",{p_withdrawal_id:id,p_action:action,p_admin_note:adminWithdrawalNote||null,p_payout_reference:action==="paid"?adminPayoutReference.trim():null});
+  if(error){setNotice("Admin action failed: "+error.message);setWithdrawalBusy(false);return;}
+  setNotice(action==="paid"?"Marked as paid. Make sure the GCash transfer was completed.":"Withdrawal request "+action+"d.");
+  setAdminPayoutReference("");setAdminWithdrawalNote("");
+  const {data,error:reloadError}=await supabase.functions.invoke("admin-dashboard",{body:{}});
+  if(!reloadError&&data?.role)setAdminData(data);
+  setWithdrawalBusy(false);
+  await refresh(session?.user?.id);
+ }
  function heartTap(){
   if(!session?.user){setNotice("Sign in first. Guest taps are never credited.");return;}
   if(!sessionReady){setNotice("Your secure tap session is starting. Please wait a moment.");return;}
