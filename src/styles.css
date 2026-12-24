@@ -1,1 +1,49 @@
-@tailwind base; @tailwind components; @tailwind utilities; :root{font-family:Inter,ui-sans-serif,system-ui,sans-serif;color:#1f2937;background:#fff7f8;font-synthesis:none}*{box-sizing:border-box}body{margin:0;min-width:320px;min-height:100vh}button,input{font:inherit}.panel{background:white;border:1px solid #ffe4e6;border-radius:1.25rem;box-shadow:0 10px 35px rgba(159,18,57,.06)}
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+:root {
+  font-family: Inter, ui-sans-serif, system-ui, sans-serif;
+  color: #1f2937;
+  background: #fff7f8;
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+  -webkit-tap-highlight-color: transparent;
+}
+* { box-sizing: border-box; }
+html { touch-action: manipulation; }
+body { margin: 0; min-width: 320px; min-height: 100vh; }
+button, input { font: inherit; }
+button { -webkit-tap-highlight-color: transparent; }
+.panel {
+  background: white;
+  border: 1px solid #ffe4e6;
+  border-radius: 1.25rem;
+  box-shadow: 0 10px 35px rgba(159,18,57,.06);
+}
+.tap-button {
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  transform: translateZ(0);
+  transition: transform 110ms ease, box-shadow 110ms ease, background-color 110ms ease;
+  will-change: transform;
+}
+.tap-button:active:not(:disabled) {
+  transform: scale(.91);
+  box-shadow: 0 0 0 10px rgba(255,255,255,.12), 0 12px 28px rgba(136,19,55,.2);
+}
+.tap-button:focus-visible {
+  outline: 3px solid white;
+  outline-offset: 5px;
+}
+.tap-heart { pointer-events: none; }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    scroll-behavior: auto !important;
+    animation-duration: .01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: .01ms !important;
+  }
+}
