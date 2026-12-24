@@ -33,6 +33,10 @@ export default function App(){
  const [adminPayoutReference,setAdminPayoutReference]=useState("");
  const [adminWithdrawalNote,setAdminWithdrawalNote]=useState("");
  const [popup,setPopup]=useState<{title:string;message:string;kind:"success"|"error"|"info"}|null>(null);
+ const showFeedback=(title:string,message:string,kind:"success"|"error"|"info"="info")=>{
+  setNotice(message);
+  setPopup({title,message,kind});
+ };
  const adsenseClient=((import.meta.env.VITE_ADSENSE_CLIENT_ID as string|undefined)?.trim()||"ca-pub-8391063969377098");
  const adsenseSlot=(import.meta.env.VITE_ADSENSE_UPDATES_SLOT_ID as string|undefined)?.trim();
  const pendingRef=useRef(0);
@@ -99,7 +103,7 @@ export default function App(){
    if(error){setDailyBonusMessage("Daily bonus could not be confirmed. Please refresh later.");return;}
    if(data?.claimed){
     setDailyBonusMessage("Daily login bonus received: +₱0.50. Come back tomorrow for another bonus.");
-    setNotice("Your daily login bonus of ₱0.50 has been added.");
+    showFeedback("Daily reward claimed","Your ₱0.50 daily login bonus has been added to your wallet.","success");
    }else if(data?.already_claimed){
     setDailyBonusMessage("Today's ₱0.50 daily login bonus has already been claimed. Come back tomorrow.");
    }else{
@@ -203,7 +207,7 @@ export default function App(){
    const {data,error}=await supabase!.functions.invoke("start-tap-session",{body:{}});
    if(cancelled)return;
    if(error||!data?.session_id){
-    setNotice(error?.message??"Could not start a secure tap session. Please retry.");
+    showFeedback("Tap session unavailable",error?.message??"We couldn't start a secure tap session. Please retry.","error");
     return;
    }
    tapSessionRef.current=data.session_id;
@@ -231,7 +235,7 @@ export default function App(){
      session_id:tapSessionRef.current,idempotency_key:batch.key,taps:batch.count
     }});
     if(error){
-     setNotice("Tap batch not confirmed yet. Retrying safely; your balance has not been assumed.");
+     showFeedback("Connection interrupted","Your taps are saved and will be retried safely. No unconfirmed reward has been added.","info");
      return;
     }
     if(data?.accepted===true){
@@ -260,13 +264,13 @@ export default function App(){
       tapSessionRef.current=restarted.data.session_id;
       lastBatchAtRef.current=Date.now();
       retryRef.current=null;
-      setNotice("Tap session renewed. Pending taps will be submitted for verification.");
+      showFeedback("Tap session restored","Your saved pending taps will be submitted for verification.","success");
      }else{
-      setNotice("Tap session expired. Please refresh the page and sign in again.");
+      showFeedback("Session expired","Please refresh the page and sign in again. Your saved pending taps remain on this device.","error");
      }
     }else{
      // A rate-limit rejection is not credited. Keep the pending batch and retry after more elapsed time.
-     setNotice(data?.reason==="tap_rate_exceeded"?"Taps are arriving too quickly. Waiting before the next verified batch.":"Tap batch was not accepted: "+String(data?.reason??"unknown reason"));
+     showFeedback("Tap verification",data?.reason==="tap_rate_exceeded"?"Taps are arriving too quickly. Please slow down while verification catches up.":"Your tap batch wasn't accepted: "+String(data?.reason??"unknown reason"),"error");
     }
    }finally{
     flushBusyRef.current=false;
@@ -283,14 +287,14 @@ export default function App(){
  },[session?.user?.id]);
 
  async function authenticate(mode:"signup"|"signin"){
-  if(!supabase){setNotice("Set VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY in hosting settings.");return;}
-  if(!email||!password){setNotice("Enter your email and password first.");return;}
+  if(!supabase){showFeedback("Setup required","The app connection is not configured yet. Please contact the administrator.","error");return;}
+  if(!email||!password){showFeedback("Missing information","Enter your email and password to continue.","info");return;}
   setBusy(true);
   const result=mode==="signup"
    ?await supabase.auth.signUp({email,password,options:{data:{referral_code:signupReferral.trim().toUpperCase()||null}}})
    :await supabase.auth.signInWithPassword({email,password});
   setBusy(false);
-  setNotice(result.error?.message??(mode==="signup"?"Account created. Check your email if confirmation is enabled.":"Signed in."));
+  if(result.error)showFeedback(mode==="signup"?"Sign-up failed":"Login failed",result.error.message,"error");else showFeedback(mode==="signup"?"Account created":"Welcome back",mode==="signup"?"Your account was created. Check your email if confirmation is enabled.":"You are now signed in.","success");
  }
  async function signOut(){
   if(!supabase)return;
@@ -302,7 +306,7 @@ export default function App(){
     /auth session missing|session missing/i.test(error.message)
    );
    if(error&&!sessionAlreadyMissing){
-    setNotice("Sign out failed: "+error.message);
+    showFeedback("Sign-out failed",error.message,"error");
     return;
    }
    // A missing session means there is nothing left to revoke. Clear app state anyway.
@@ -311,7 +315,7 @@ export default function App(){
    setRefCode("");
    setAdminData(null);
    setAdminError("");
-   setNotice("Signed out on this device. You can safely refresh this page.");
+   showFeedback("Signed out","You have been signed out on this device.","success");
   }catch(error){
    const message=error instanceof Error?error.message:"";
    if(/auth session missing|session missing/i.test(message)){
@@ -322,7 +326,7 @@ export default function App(){
     setAdminError("");
     setNotice("Signed out on this device. You can safely refresh this page.");
    }else{
-    setNotice("Sign out failed: "+(message||"Please check your connection and try again."));
+    showFeedback("Sign-out failed",message||"Please check your connection and try again.","error");
    }
   }finally{
    setBusy(false);
@@ -357,11 +361,11 @@ export default function App(){
  }
  async function reviewWithdrawal(id:string,action:"approve"|"reject"|"paid"){
   if(!supabase)return;
-  if(action==="paid"&&!adminPayoutReference.trim()){setNotice("Enter the GCash transaction reference before marking a request paid.");return;}
+  if(action==="paid"&&!adminPayoutReference.trim()){showFeedback("Reference required","Enter the GCash transaction reference before marking this request as paid.","info");return;}
   setWithdrawalBusy(true);
   const {error}=await supabase.rpc("admin_review_withdrawal",{p_withdrawal_id:id,p_action:action,p_admin_note:adminWithdrawalNote||null,p_payout_reference:action==="paid"?adminPayoutReference.trim():null});
-  if(error){setNotice("Admin action failed: "+error.message);setWithdrawalBusy(false);return;}
-  setNotice(action==="paid"?"Marked as paid. Make sure the GCash transfer was completed.":"Withdrawal request "+action+"d.");
+  if(error){showFeedback("Admin action failed",error.message,"error");setWithdrawalBusy(false);return;}
+  showFeedback(action==="paid"?"Withdrawal marked paid":"Withdrawal "+(action==="approve"?"approved":"rejected"),action==="paid"?"The request is marked as paid. Confirm that the GCash transfer was completed.":action==="approve"?"The withdrawal request was approved.":"The withdrawal was rejected and the held funds were returned.","success");
   setAdminPayoutReference("");setAdminWithdrawalNote("");
   const {data,error:reloadError}=await supabase.functions.invoke("admin-dashboard",{body:{}});
   if(!reloadError&&data?.role)setAdminData(data);
@@ -369,8 +373,8 @@ export default function App(){
   if(session?.user?.id)await refreshWallet(session.user.id);
  }
  function heartTap(){
-  if(!session?.user){setNotice("Sign in first. Guest taps are never credited.");return;}
-  if(!sessionReady){setNotice("Your secure tap session is starting. Please wait a moment.");return;}
+  if(!session?.user){showFeedback("Sign in to earn","Guest taps are not credited. Sign in or create an account to start earning.","info");return;}
+  if(!sessionReady){showFeedback("Getting things ready","Your secure tap session is starting. Please wait a moment.","info");return;}
   pendingRef.current+=1;
   setPendingTaps(pendingRef.current);
   persistTapQueue(session.user.id);
@@ -391,10 +395,10 @@ export default function App(){
   try{
    await navigator.clipboard.writeText(referralLink);
    setReferralLinkCopied(true);
-   setNotice("Your referral link has been copied. Share it with your friends.");
+   showFeedback("Referral link copied","Your personal referral link is ready to share.","success");
    window.setTimeout(()=>setReferralLinkCopied(false),2200);
   }catch{
-   setNotice("Could not copy automatically. Select and copy your referral link manually.");
+   showFeedback("Couldn't copy link","Select and copy your referral link manually.","error");
   }
  };
  const pageTitles:Record<typeof activeView,string>={
@@ -457,7 +461,7 @@ export default function App(){
      {!session&&<section className="panel mt-5 p-5 sm:p-6"><h3 className="font-bold text-gray-900">Create account or sign in</h3><div className="mt-3 grid gap-3 sm:grid-cols-2"><input className="rounded-xl border border-rose-100 px-3 py-3" type="email" placeholder="Email address" value={email} onChange={e=>setEmail(e.target.value)}/><input className="rounded-xl border border-rose-100 px-3 py-3" type="password" placeholder="Password (8+ characters)" value={password} onChange={e=>setPassword(e.target.value)}/></div><input className="mt-3 w-full rounded-xl border border-rose-100 px-3 py-3" placeholder="Referral code (optional)" value={signupReferral} onChange={e=>setSignupReferral(e.target.value.toUpperCase())}/><div className="mt-3 flex flex-wrap gap-2"><button disabled={busy} onClick={()=>void authenticate("signup")} className="rounded-xl bg-rose-600 px-5 py-3 font-bold text-white disabled:opacity-50">{busy?<Loader2 className="inline animate-spin" size={16}/>:null} Create account</button><button disabled={busy} onClick={()=>void authenticate("signin")} className="rounded-xl border border-rose-200 px-5 py-3 font-bold text-gray-700"><LogIn className="mr-2 inline" size={16}/>Sign in</button></div></section>}
     </>}
     {activeView==="offers"&&<section className="panel p-5 sm:p-7"><div className="flex items-center gap-3"><div className="rounded-xl bg-rose-50 p-3 text-rose-600"><Newspaper size={24}/></div><div><h2 className="text-xl font-black text-gray-900">Updates & Offers</h2><p className="text-sm text-gray-500">Announcements, helpful information, and partner offers.</p></div></div><div className="mt-6 rounded-2xl bg-rose-50 p-5"><h3 className="font-bold text-gray-900">Welcome to LikeToCash</h3><p className="mt-2 text-sm leading-6 text-gray-700">Check this page for platform announcements, feature updates, community reminders, and special offers. Your tap game remains separate, so advertisements on this page will never cover or interrupt your tapping.</p><p className="mt-3 text-sm leading-6 text-gray-700">Remember: your daily login bonus is ₱0.50 once per Philippine calendar day. Keep your account secure and never click an advertisement to earn a reward.</p></div><div className="mt-6"><div className="mb-3 flex items-center justify-between"><h3 className="font-bold text-gray-900">Sponsored content</h3><span className="text-xs text-gray-400">Advertisement</span></div>{adsenseClient&&adsenseSlot?<ins className="adsbygoogle block min-h-[100px] w-full" style={{display:"block"}} data-ad-client={adsenseClient} data-ad-slot={adsenseSlot} data-ad-format="auto" data-full-width-responsive="true"/>:<div className="rounded-xl border border-dashed border-gray-300 bg-gray-50 p-5 text-sm text-gray-600"><p className="font-semibold text-gray-800">Ad space is not configured yet.</p><p className="mt-1">After Google approves your site and provides an ad unit, add VITE_ADSENSE_CLIENT_ID and VITE_ADSENSE_UPDATES_SLOT_ID to your Vercel environment variables, then redeploy.</p></div>}</div><p className="mt-4 text-xs text-gray-500">Ads appear only on this page when Google has an eligible ad available. No ad is guaranteed to fill every visit.</p></section>}
-    {activeView==="referrals"&&<section className="panel p-5 sm:p-7"><div className="flex items-center gap-3"><div className="rounded-xl bg-rose-50 p-3 text-rose-600"><Users size={24}/></div><div><h2 className="text-xl font-black text-gray-900">Referral program</h2><p className="text-sm text-gray-500">Invite friends and earn referral commissions.</p></div></div><div className="mt-6 grid gap-4 sm:grid-cols-2"><div className="rounded-2xl bg-rose-50 p-5"><p className="text-xs font-bold uppercase tracking-wide text-rose-600">Your referral code</p><p className="mt-2 break-all font-mono text-2xl font-black text-gray-900">{refCode||"Sign in to view"}</p><p className="mt-2 text-sm text-gray-600">Share your personal link. Friends who sign up through it will have your referral code filled in automatically.</p><div className="mt-4"><label className="text-xs font-bold uppercase tracking-wide text-gray-500" htmlFor="referral-link">Your referral link</label><div className="mt-2 flex flex-col gap-2 sm:flex-row"><input id="referral-link" readOnly value={referralLink} placeholder="Sign in to generate your link" className="min-w-0 flex-1 rounded-xl border border-rose-200 bg-white px-3 py-3 text-sm text-gray-700"/><button disabled={!referralLink} onClick={()=>void copyReferralLink()} className="rounded-xl bg-rose-600 px-4 py-3 text-sm font-bold text-white disabled:opacity-40">{referralLinkCopied?"Copied!":"Copy referral link"}</button></div></div><button disabled={!refCode} onClick={()=>{void navigator.clipboard?.writeText(refCode).then(()=>setNotice("Referral code copied."));}} className="mt-3 rounded-xl border border-rose-200 px-4 py-2 text-sm font-bold text-rose-700 disabled:opacity-40">Copy referral code instead</button></div><div className="rounded-2xl border border-rose-100 p-5"><h3 className="font-bold text-gray-900">Commission structure</h3><div className="mt-4 flex justify-between border-b border-rose-100 pb-3"><span className="text-sm text-gray-600">Level 1 referral</span><strong className="text-rose-600">50%</strong></div><div className="flex justify-between py-3"><span className="text-sm text-gray-600">Level 2 referral</span><strong className="text-rose-600">20%</strong></div><p className="mt-2 text-xs leading-5 text-gray-500">Level 1 receives 50% and Level 2 receives 20% of the tap reward. The remaining 30%, plus any unavailable referral share, goes to the platform reserve.</p></div></div></section>}
+    {activeView==="referrals"&&<section className="panel p-5 sm:p-7"><div className="flex items-center gap-3"><div className="rounded-xl bg-rose-50 p-3 text-rose-600"><Users size={24}/></div><div><h2 className="text-xl font-black text-gray-900">Referral program</h2><p className="text-sm text-gray-500">Invite friends and earn referral commissions.</p></div></div><div className="mt-6 grid gap-4 sm:grid-cols-2"><div className="rounded-2xl bg-rose-50 p-5"><p className="text-xs font-bold uppercase tracking-wide text-rose-600">Your referral code</p><p className="mt-2 break-all font-mono text-2xl font-black text-gray-900">{refCode||"Sign in to view"}</p><p className="mt-2 text-sm text-gray-600">Share your personal link. Friends who sign up through it will have your referral code filled in automatically.</p><div className="mt-4"><label className="text-xs font-bold uppercase tracking-wide text-gray-500" htmlFor="referral-link">Your referral link</label><div className="mt-2 flex flex-col gap-2 sm:flex-row"><input id="referral-link" readOnly value={referralLink} placeholder="Sign in to generate your link" className="min-w-0 flex-1 rounded-xl border border-rose-200 bg-white px-3 py-3 text-sm text-gray-700"/><button disabled={!referralLink} onClick={()=>void copyReferralLink()} className="rounded-xl bg-rose-600 px-4 py-3 text-sm font-bold text-white disabled:opacity-40">{referralLinkCopied?"Copied!":"Copy referral link"}</button></div></div><button disabled={!refCode} onClick={()=>{void navigator.clipboard?.writeText(refCode).then(()=>showFeedback("Referral code copied","Your referral code is ready to share.","success")).catch(()=>showFeedback("Couldn't copy code","Please select and copy your referral code manually.","error"));}} className="mt-3 rounded-xl border border-rose-200 px-4 py-2 text-sm font-bold text-rose-700 disabled:opacity-40">Copy referral code instead</button></div><div className="rounded-2xl border border-rose-100 p-5"><h3 className="font-bold text-gray-900">Commission structure</h3><div className="mt-4 flex justify-between border-b border-rose-100 pb-3"><span className="text-sm text-gray-600">Level 1 referral</span><strong className="text-rose-600">50%</strong></div><div className="flex justify-between py-3"><span className="text-sm text-gray-600">Level 2 referral</span><strong className="text-rose-600">20%</strong></div><p className="mt-2 text-xs leading-5 text-gray-500">Level 1 receives 50% and Level 2 receives 20% of the tap reward. The remaining 30%, plus any unavailable referral share, goes to the platform reserve.</p></div></div></section>}
     {activeView==="withdrawals"&&<section className="panel p-5 sm:p-7"><div className="flex items-center gap-3"><div className="rounded-xl bg-rose-50 p-3 text-rose-600"><Wallet size={24}/></div><div><h2 className="text-xl font-black text-gray-900">GCash withdrawals</h2><p className="text-sm text-gray-500">Request a manual GCash payout and track its status.</p></div></div><div className="mt-6 grid gap-4 sm:grid-cols-2"><div className="rounded-2xl bg-rose-50 p-5"><p className="text-xs font-bold uppercase tracking-wide text-rose-600">Available balance</p><p className="mt-2 text-3xl font-black text-gray-900">{php(Number(wallet?.available_balance??0))}</p><p className="mt-1 text-xs text-gray-500">Minimum withdrawal ₱100</p></div><div className="rounded-2xl bg-gray-50 p-5"><p className="text-xs font-bold uppercase tracking-wide text-gray-500">Held for processing</p><p className="mt-2 text-3xl font-black text-gray-900">{php(Number(wallet?.pending_withdrawal??0))}</p><p className="mt-1 text-xs text-gray-500">Returned automatically if admin rejects.</p></div></div><form className="mt-6 space-y-4 rounded-2xl border border-rose-100 p-5" onSubmit={e=>{e.preventDefault();void submitWithdrawal();}}><h3 className="font-bold text-gray-900">New withdrawal request</h3><div><label className="mb-1 block text-sm font-semibold text-gray-700">Amount (PHP)</label><input required type="number" min="100" max="100000" step="0.01" value={withdrawalAmount} onChange={e=>setWithdrawalAmount(e.target.value)} className="w-full rounded-xl border border-rose-200 px-3 py-3"/></div><div><label className="mb-1 block text-sm font-semibold text-gray-700">GCash account name</label><input required minLength={2} maxLength={100} value={gcashName} onChange={e=>setGcashName(e.target.value)} placeholder="Name registered with GCash" className="w-full rounded-xl border border-rose-200 px-3 py-3"/></div><div><label className="mb-1 block text-sm font-semibold text-gray-700">GCash mobile number</label><input required inputMode="tel" autoComplete="tel" value={gcashNumber} onChange={e=>setGcashNumber(e.target.value)} placeholder="09XXXXXXXXX" className="w-full rounded-xl border border-rose-200 px-3 py-3"/></div><p className="text-xs leading-5 text-gray-500">Your mobile number is stored encrypted using Supabase Vault. Only authorized administrators can view it to process your payout. Requests reserve funds immediately.</p><button disabled={withdrawalBusy||!session} className="w-full rounded-xl bg-rose-600 px-4 py-3 font-bold text-white disabled:opacity-50">{withdrawalBusy?"Submitting…":"Submit GCash withdrawal request"}</button>{!session&&<p className="text-sm text-amber-700">Sign in to request a withdrawal.</p>}</form><div className="mt-7"><h3 className="font-bold text-gray-900">Your withdrawal history</h3><div className="mt-3 space-y-2">{withdrawalRows.length===0?<p className="rounded-xl bg-gray-50 p-4 text-sm text-gray-500">No withdrawal requests yet.</p>:withdrawalRows.map(row=><div key={row.id} className="rounded-xl border border-rose-100 p-4"><div className="flex flex-wrap items-center justify-between gap-2"><strong>{php(Number(row.amount))}</strong><span className="rounded-full bg-gray-100 px-3 py-1 text-xs font-bold uppercase">{row.status}</span></div><p className="mt-1 text-xs text-gray-500">GCash · {new Date(row.requested_at).toLocaleString()}</p>{row.admin_note&&<p className="mt-2 text-sm text-gray-600">Admin note: {row.admin_note}</p>}</div>)}</div></div><p className="mt-5 rounded-xl bg-amber-50 p-3 text-xs text-amber-800">Manual payout: after approval, an administrator sends your GCash payment and records the GCash transaction reference. This app does not automatically send money.</p></section>}
     {activeView==="security"&&<section className="panel p-5 sm:p-7"><div className="flex items-center gap-3"><div className="rounded-xl bg-rose-50 p-3 text-rose-600"><ShieldCheck size={24}/></div><div><h2 className="text-xl font-black text-gray-900">Account & Security</h2><p className="text-sm text-gray-500">Your account and reward protection information.</p></div></div><div className="mt-6 divide-y divide-rose-100 rounded-2xl border border-rose-100"><div className="p-4"><p className="text-xs text-gray-500">Signed-in account</p><p className="mt-1 break-all font-semibold text-gray-900">{session?.user?.email??"Not signed in"}</p></div><div className="p-4"><p className="font-semibold text-gray-900">Verified tap processing</p><p className="mt-1 text-sm text-gray-600">Tap batches are authenticated, session-bound, rate-checked, idempotent, and credited in one database transaction.</p></div><div className="p-4"><p className="font-semibold text-gray-900">Session status</p><p className="mt-1 text-sm text-gray-600">{sessionReady?"Secure tap session active":session?"Secure tap session is starting":"No active signed-in session"}</p></div></div></section>}
     {activeView==="insights"&&session&&adminData?.role==="admin"&&<section className="space-y-5">
