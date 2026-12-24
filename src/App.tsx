@@ -446,7 +446,7 @@ export default function App(){
   if(!session?.user){showFeedback("Sign in to earn","Guest taps are not credited. Sign in or create an account to start earning.","info");return;}
   if(!sessionReady){showFeedback("Getting things ready","Your secure tap session is starting. Please wait a moment.","info");return;}
   setHeartBurst(value=>value+1);
-  const burst=Array.from({length:3},(_,index)=>{
+  const burst=Array.from({length:3},()=>{
    const id=++heartParticleId.current;
    return {id,x,y,dx:(Math.random()-.5)*90,rise:85+Math.random()*65,size:24+Math.random()*18};
   });
