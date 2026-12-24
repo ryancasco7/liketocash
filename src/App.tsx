@@ -1,5 +1,5 @@
 import {useEffect,useRef,useState} from "react";
-import {Heart,Wallet,Users,ShieldCheck,LogIn,LogOut,Loader2,Home,MousePointerClick,Menu,X,LayoutDashboard} from "lucide-react";
+import {Heart,Wallet,Users,ShieldCheck,LogIn,LogOut,Loader2,Home,MousePointerClick,Menu,X,LayoutDashboard,Gift,Newspaper} from "lucide-react";
 import {isSupabaseConfigured,supabase} from "./lib/supabase";
 
 type WalletData={available_balance:number;lifetime_earned:number};
@@ -18,12 +18,15 @@ export default function App(){
  const [refCode,setRefCode]=useState("");
  const [notice,setNotice]=useState("Connect Supabase to activate accounts and server-confirmed rewards.");
  const [busy,setBusy]=useState(false);
- const [activeView,setActiveView]=useState<"dashboard"|"referrals"|"withdrawals"|"security"|"admin">("dashboard");
+ const [activeView,setActiveView]=useState<"dashboard"|"referrals"|"withdrawals"|"security"|"admin"|"offers">("dashboard");
  const [mobileNavOpen,setMobileNavOpen]=useState(false);
  const [localTaps,setLocalTaps]=useState(0);
  const [pendingTaps,setPendingTaps]=useState(0);
  const [acceptedTaps,setAcceptedTaps]=useState(0);
  const [sessionReady,setSessionReady]=useState(false);
+ const [dailyBonusMessage,setDailyBonusMessage]=useState("Sign in to receive your daily ₱0.50 bonus.");
+ const adsenseClient=(import.meta.env.VITE_ADSENSE_CLIENT_ID as string|undefined)?.trim();
+ const adsenseSlot=(import.meta.env.VITE_ADSENSE_UPDATES_SLOT_ID as string|undefined)?.trim();
  const pendingRef=useRef(0);
  const visitTapsRef=useRef(0);
  const tapSessionRef=useRef("");
@@ -54,6 +57,49 @@ export default function App(){
   });
   return()=>subscription.unsubscribe();
  },[]);
+
+ // The database function enforces one ₱0.50 login reward per Manila calendar day.
+ useEffect(()=>{
+  const userId=session?.user?.id;
+  if(!supabase||!userId)return;
+  let cancelled=false;
+  (async()=>{
+   const {data,error}=await supabase!.rpc("claim_daily_login_reward");
+   if(cancelled)return;
+   if(error){setDailyBonusMessage("Daily bonus could not be confirmed. Please refresh later.");return;}
+   if(data?.claimed){
+    setDailyBonusMessage("Daily login bonus received: +₱0.50. Come back tomorrow for another bonus.");
+    setNotice("Your daily login bonus of ₱0.50 has been added.");
+   }else if(data?.already_claimed){
+    setDailyBonusMessage("Today's ₱0.50 daily login bonus has already been claimed. Come back tomorrow.");
+   }else{
+    setDailyBonusMessage("Daily login bonus status is being checked.");
+   }
+   await refresh(userId);
+  })();
+  return()=>{cancelled=true;};
+ },[session?.user?.id]);
+
+ // Load AdSense only on the separate Updates & Offers page, never on the tap-game screen.
+ useEffect(()=>{
+  if(activeView!=="offers"||!adsenseClient||!adsenseSlot)return;
+  const scriptId="liketocash-adsense-script";
+  if(!document.getElementById(scriptId)){
+   const script=document.createElement("script");
+   script.id=scriptId;
+   script.async=true;
+   script.crossOrigin="anonymous";
+   script.src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client="+encodeURIComponent(adsenseClient);
+   document.head.appendChild(script);
+  }
+  const timer=window.setTimeout(()=>{
+   try{
+    const queue=(window as any).adsbygoogle||(window as any).adsbygoogle=[];
+    queue.push({});
+   }catch(error){console.warn("AdSense slot could not be initialized.",error);}
+  },0);
+  return()=>window.clearTimeout(timer);
+ },[activeView,adsenseClient,adsenseSlot]);
 
  useEffect(()=>{
   const userId=session?.user?.id;
@@ -223,11 +269,12 @@ export default function App(){
   {id:"referrals" as const,label:"Referrals",icon:Users},
   {id:"withdrawals" as const,label:"Withdrawals",icon:Wallet},
   {id:"security" as const,label:"Account & Security",icon:ShieldCheck},
+  {id:"offers" as const,label:"Updates & Offers",icon:Newspaper},
   ...(session&&adminData?.role==="admin"?[{id:"admin" as const,label:"Admin dashboard",icon:LayoutDashboard}]:[])
  ];
  const pageTitles:Record<typeof activeView,string>={
   dashboard:"Dashboard",referrals:"Referral program",withdrawals:"Withdrawals",
-  security:"Account & Security",admin:"Admin dashboard"
+  security:"Account & Security",admin:"Admin dashboard",offers:"Updates & Offers"
  };
  function navigate(view:typeof activeView){
   setActiveView(view);
@@ -265,6 +312,7 @@ export default function App(){
    <main className="mx-auto w-full max-w-6xl px-4 py-6 sm:px-6 lg:px-8">
     {activeView==="dashboard"&&<>
      <div className="mb-6"><p className="text-sm text-gray-500">Welcome to your rewards workspace.</p><h2 className="mt-1 text-2xl font-black text-gray-900">Your earning overview</h2></div>
+     <section className="panel mb-5 flex flex-wrap items-center justify-between gap-4 border border-amber-100 p-5 sm:p-6"><div className="flex items-center gap-3"><div className="rounded-2xl bg-amber-50 p-3 text-amber-600"><Gift size={26}/></div><div><p className="font-bold text-gray-900">Daily login reward</p><p className="text-sm text-gray-600">{dailyBonusMessage}</p></div></div><span className="rounded-full bg-amber-50 px-4 py-2 text-sm font-black text-amber-700">₱0.50 / day</span></section>
      <div className="grid gap-4 md:grid-cols-2">
       <section className="panel p-5 sm:p-6"><div className="flex items-center justify-between"><div><p className="text-xs font-bold tracking-wide text-rose-600">AVAILABLE BALANCE</p><h2 className="mt-2 text-3xl font-black text-gray-900">{php(Number(wallet?.available_balance??0))}</h2><p className="mt-1 text-sm text-gray-500">Lifetime earned: {php(Number(wallet?.lifetime_earned??0))}</p></div><div className="rounded-2xl bg-rose-50 p-3 text-rose-600"><Wallet size={28}/></div></div></section>
       <section className="panel p-5 sm:p-6"><p className="text-xs font-bold tracking-wide text-rose-600">TAP ACTIVITY</p><div className="mt-2 flex items-end justify-between"><div><p className="text-3xl font-black text-gray-900">{acceptedTaps.toLocaleString()}</p><p className="text-sm text-gray-500">Verified taps this visit</p></div><div className="rounded-2xl bg-rose-50 p-3 text-rose-600"><MousePointerClick size={28}/></div></div><p className="mt-3 text-xs text-gray-500">{pendingTaps.toLocaleString()} pending · {localTaps.toLocaleString()} total taps this visit</p></section>
@@ -283,6 +331,7 @@ export default function App(){
      </section>
      {!session&&<section className="panel mt-5 p-5 sm:p-6"><h3 className="font-bold text-gray-900">Create account or sign in</h3><div className="mt-3 grid gap-3 sm:grid-cols-2"><input className="rounded-xl border border-rose-100 px-3 py-3" type="email" placeholder="Email address" value={email} onChange={e=>setEmail(e.target.value)}/><input className="rounded-xl border border-rose-100 px-3 py-3" type="password" placeholder="Password (8+ characters)" value={password} onChange={e=>setPassword(e.target.value)}/></div><input className="mt-3 w-full rounded-xl border border-rose-100 px-3 py-3" placeholder="Referral code (optional)" value={signupReferral} onChange={e=>setSignupReferral(e.target.value.toUpperCase())}/><div className="mt-3 flex flex-wrap gap-2"><button disabled={busy} onClick={()=>void authenticate("signup")} className="rounded-xl bg-rose-600 px-5 py-3 font-bold text-white disabled:opacity-50">{busy?<Loader2 className="inline animate-spin" size={16}/>:null} Create account</button><button disabled={busy} onClick={()=>void authenticate("signin")} className="rounded-xl border border-rose-200 px-5 py-3 font-bold text-gray-700"><LogIn className="mr-2 inline" size={16}/>Sign in</button></div></section>}
     </>}
+    {activeView==="offers"&&<section className="panel p-5 sm:p-7"><div className="flex items-center gap-3"><div className="rounded-xl bg-rose-50 p-3 text-rose-600"><Newspaper size={24}/></div><div><h2 className="text-xl font-black text-gray-900">Updates & Offers</h2><p className="text-sm text-gray-500">Announcements, helpful information, and partner offers.</p></div></div><div className="mt-6 rounded-2xl bg-rose-50 p-5"><h3 className="font-bold text-gray-900">Welcome to LikeToCash</h3><p className="mt-2 text-sm leading-6 text-gray-700">Check this page for platform announcements, feature updates, community reminders, and special offers. Your tap game remains separate, so advertisements on this page will never cover or interrupt your tapping.</p><p className="mt-3 text-sm leading-6 text-gray-700">Remember: your daily login bonus is ₱0.50 once per Philippine calendar day. Keep your account secure and never click an advertisement to earn a reward.</p></div><div className="mt-6"><div className="mb-3 flex items-center justify-between"><h3 className="font-bold text-gray-900">Sponsored content</h3><span className="text-xs text-gray-400">Advertisement</span></div>{adsenseClient&&adsenseSlot?<ins className="adsbygoogle block min-h-[100px] w-full" style={{display:"block"}} data-ad-client={adsenseClient} data-ad-slot={adsenseSlot} data-ad-format="auto" data-full-width-responsive="true"/>:<div className="rounded-xl border border-dashed border-gray-300 bg-gray-50 p-5 text-sm text-gray-600"><p className="font-semibold text-gray-800">Ad space is not configured yet.</p><p className="mt-1">After Google approves your site and provides an ad unit, add VITE_ADSENSE_CLIENT_ID and VITE_ADSENSE_UPDATES_SLOT_ID to your Vercel environment variables, then redeploy.</p></div>}</div><p className="mt-4 text-xs text-gray-500">Ads appear only on this page when Google has an eligible ad available. No ad is guaranteed to fill every visit.</p></section>}
     {activeView==="referrals"&&<section className="panel p-5 sm:p-7"><div className="flex items-center gap-3"><div className="rounded-xl bg-rose-50 p-3 text-rose-600"><Users size={24}/></div><div><h2 className="text-xl font-black text-gray-900">Referral program</h2><p className="text-sm text-gray-500">Invite friends and earn referral commissions.</p></div></div><div className="mt-6 grid gap-4 sm:grid-cols-2"><div className="rounded-2xl bg-rose-50 p-5"><p className="text-xs font-bold uppercase tracking-wide text-rose-600">Your referral code</p><p className="mt-2 break-all font-mono text-2xl font-black text-gray-900">{refCode||"Sign in to view"}</p><p className="mt-2 text-sm text-gray-600">Share your code with friends when they create an account.</p><button disabled={!refCode} onClick={()=>{void navigator.clipboard?.writeText(refCode).then(()=>setNotice("Referral code copied."));}} className="mt-4 rounded-xl bg-rose-600 px-4 py-2 text-sm font-bold text-white disabled:opacity-40">Copy referral code</button></div><div className="rounded-2xl border border-rose-100 p-5"><h3 className="font-bold text-gray-900">Commission structure</h3><div className="mt-4 flex justify-between border-b border-rose-100 pb-3"><span className="text-sm text-gray-600">Level 1 referral</span><strong className="text-rose-600">70%</strong></div><div className="flex justify-between py-3"><span className="text-sm text-gray-600">Level 2 referral</span><strong className="text-rose-600">30%</strong></div><p className="mt-2 text-xs leading-5 text-gray-500">Missing referral levels are assigned to the platform reserve.</p></div></div></section>}
     {activeView==="withdrawals"&&<section className="panel p-5 sm:p-7"><div className="flex items-center gap-3"><div className="rounded-xl bg-rose-50 p-3 text-rose-600"><Wallet size={24}/></div><div><h2 className="text-xl font-black text-gray-900">Withdrawals</h2><p className="text-sm text-gray-500">Review your withdrawal eligibility and payout status.</p></div></div><div className="mt-6 rounded-2xl border border-amber-200 bg-amber-50 p-5"><p className="font-bold text-amber-900">Withdrawals are not enabled yet</p><p className="mt-2 text-sm leading-6 text-amber-800">The minimum withdrawal is ₱100. Withdrawal requests and real payouts remain disabled until the secure payout workflow and funding checks are completed.</p></div><div className="mt-5 rounded-xl bg-gray-50 p-4"><p className="text-sm text-gray-500">Current available balance</p><p className="mt-1 text-2xl font-black text-gray-900">{php(Number(wallet?.available_balance??0))}</p><button disabled className="mt-4 w-full rounded-xl bg-gray-200 px-4 py-3 text-sm font-semibold text-gray-500 sm:w-auto">Withdrawals coming soon</button></div></section>}
     {activeView==="security"&&<section className="panel p-5 sm:p-7"><div className="flex items-center gap-3"><div className="rounded-xl bg-rose-50 p-3 text-rose-600"><ShieldCheck size={24}/></div><div><h2 className="text-xl font-black text-gray-900">Account & Security</h2><p className="text-sm text-gray-500">Your account and reward protection information.</p></div></div><div className="mt-6 divide-y divide-rose-100 rounded-2xl border border-rose-100"><div className="p-4"><p className="text-xs text-gray-500">Signed-in account</p><p className="mt-1 break-all font-semibold text-gray-900">{session?.user?.email??"Not signed in"}</p></div><div className="p-4"><p className="font-semibold text-gray-900">Verified tap processing</p><p className="mt-1 text-sm text-gray-600">Tap batches are authenticated, session-bound, rate-checked, idempotent, and credited in one database transaction.</p></div><div className="p-4"><p className="font-semibold text-gray-900">Session status</p><p className="mt-1 text-sm text-gray-600">{sessionReady?"Secure tap session active":session?"Secure tap session is starting":"No active signed-in session"}</p></div></div></section>}
