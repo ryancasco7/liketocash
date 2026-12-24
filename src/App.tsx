@@ -6,6 +6,33 @@ type WalletData={available_balance:number;lifetime_earned:number;pending_withdra
 type RetryBatch={key:string;count:number};
 const php=(v:number)=>new Intl.NumberFormat("en-PH",{style:"currency",currency:"PHP",minimumFractionDigits:2,maximumFractionDigits:4}).format(v);
 
+type HeartParticle={id:number;x:number;y:number;dx:number;rise:number;size:number};
+
+function TapHeartButton({disabled,onTap}:{disabled:boolean;onTap:()=>void}){
+ const [burst,setBurst]=useState(0);
+ const [particles,setParticles]=useState<HeartParticle[]>([]);
+ const particleId=useRef(0);
+ function animate(x:number,y:number){
+  setBurst(value=>value+1);
+  const next=Array.from({length:3},()=>{
+   const id=++particleId.current;
+   return {id,x,y,dx:(Math.random()-.5)*90,rise:85+Math.random()*65,size:24+Math.random()*18};
+  });
+  setParticles(current=>[...current,...next].slice(-18));
+  window.setTimeout(()=>{
+   const expired=new Set(next.map(item=>item.id));
+   setParticles(current=>current.filter(item=>!expired.has(item.id)));
+  },1150);
+ }
+ return <button aria-label="Tap heart" aria-describedby="tap-help" disabled={disabled}
+  onPointerDown={event=>{event.preventDefault();const rect=event.currentTarget.getBoundingClientRect();animate(((event.clientX-rect.left)/rect.width)*100,((event.clientY-rect.top)/rect.height)*100);onTap();}}
+  onClick={event=>{if(event.detail===0){animate(50,50);onTap();}}}
+  className="tap-button mx-auto my-5 flex h-36 w-36 items-center justify-center rounded-full border-8 border-white/30 bg-white/15 shadow-xl disabled:opacity-50">
+  <Heart key={burst} className="tap-heart" size={78} fill="white"/>
+  {particles.map(item=><span key={item.id} className="heart-particle" aria-hidden="true" style={{left:item.x+"%",top:item.y+"%",fontSize:item.size+"px","--dx":item.dx+"px","--rise":item.rise+"px"} as React.CSSProperties}>♥</span>)}
+ </button>;
+}
+
 export default function App(){
  const [email,setEmail]=useState("");
  const [password,setPassword]=useState("");
@@ -25,9 +52,7 @@ export default function App(){
  const [activeView,setActiveView]=useState<"dashboard"|"referrals"|"withdrawals"|"security"|"admin"|"offers"|"insights">("dashboard");
  const [mobileNavOpen,setMobileNavOpen]=useState(false);
  const [pendingTaps,setPendingTaps]=useState(0);
- const [heartBurst,setHeartBurst]=useState(0);
- const [heartParticles,setHeartParticles]=useState<Array<{id:number;x:number;y:number;dx:number;rise:number;size:number}>>([]);
- const heartParticleId=useRef(0);
+
  const [dailyTapCount,setDailyTapCount]=useState(0);
  const [sessionReady,setSessionReady]=useState(false);
  const [dailyBonusMessage,setDailyBonusMessage]=useState("Sign in to receive your daily ₱0.50 bonus.");
@@ -59,6 +84,7 @@ export default function App(){
  const adsenseClient=((import.meta.env.VITE_ADSENSE_CLIENT_ID as string|undefined)?.trim()||"ca-pub-8391063969377098");
  const adsenseSlot=(import.meta.env.VITE_ADSENSE_UPDATES_SLOT_ID as string|undefined)?.trim();
  const pendingRef=useRef(0);
+ const queuePersistTimerRef=useRef<number|undefined>(undefined);
  const tapSessionRef=useRef("");
  const lastBatchAtRef=useRef(0);
  const retryRef=useRef<RetryBatch|null>(null);
@@ -70,6 +96,13 @@ export default function App(){
   }catch{
    // Keep tapping available if browser storage is disabled.
   }
+ }
+ function scheduleTapQueueSave(userId:string){
+  if(queuePersistTimerRef.current!==undefined)window.clearTimeout(queuePersistTimerRef.current);
+  queuePersistTimerRef.current=window.setTimeout(()=>{
+   queuePersistTimerRef.current=undefined;
+   persistTapQueue(userId);
+  },250);
  }
  async function refreshDailyTapCount(){
   if(!supabase)return;
@@ -182,7 +215,7 @@ export default function App(){
  useEffect(()=>{
   const ticker=window.setInterval(()=>{
    setPendingTaps(current=>current===pendingRef.current?current:pendingRef.current);
-  },100);
+  },250);
   return()=>window.clearInterval(ticker);
  },[]);
 
@@ -442,22 +475,11 @@ export default function App(){
   await loadPromoCodes();
   showFeedback("Promo code created","Your 6-digit code is ready. Copy it and share it with eligible users.","success");
  }
- function heartTap(x=50,y=50){
+ function heartTap(){
   if(!session?.user){showFeedback("Sign in to earn","Guest taps are not credited. Sign in or create an account to start earning.","info");return;}
   if(!sessionReady){showFeedback("Getting things ready","Your secure tap session is starting. Please wait a moment.","info");return;}
-  setHeartBurst(value=>value+1);
-  const burst=Array.from({length:3},()=>{
-   const id=++heartParticleId.current;
-   return {id,x,y,dx:(Math.random()-.5)*90,rise:85+Math.random()*65,size:24+Math.random()*18};
-  });
-  setHeartParticles(current=>[...current,...burst].slice(-36));
-  window.setTimeout(()=>{
-   const expired=new Set(burst.map(item=>item.id));
-   setHeartParticles(current=>current.filter(item=>!expired.has(item.id)));
-  },1150);
   pendingRef.current+=1;
-  setPendingTaps(pendingRef.current);
-  persistTapQueue(session.user.id);
+  scheduleTapQueueSave(session.user.id);
   if(typeof navigator!=="undefined"&&"vibrate" in navigator)navigator.vibrate?.(8);
  }
 
@@ -471,7 +493,7 @@ export default function App(){
    if(pendingRef.current>=1000000)return;
    pendingRef.current+=1;
    setPendingTaps(pendingRef.current);
-   persistTapQueue(userId);
+   scheduleTapQueueSave(userId);
   },1000);
   return()=>window.clearInterval(timer);
  },[session?.user?.id,autoTapExpiresAt]);
@@ -547,7 +569,7 @@ export default function App(){
       <div className="mb-4 flex flex-wrap items-center justify-between gap-2"><div><p className="text-xs font-bold uppercase tracking-wide text-rose-600">Tap-to-earn game</p><h3 className="text-xl font-black text-gray-900">Tap the heart</h3></div><span className={`rounded-full px-3 py-1 text-xs font-bold ${sessionReady?"bg-emerald-50 text-emerald-700":"bg-amber-50 text-amber-700"}`}>{sessionReady?"Secure session active":session?"Starting secure session…":"Sign in required"}</span></div>
       <div className="rounded-2xl bg-gradient-to-br from-rose-600 to-pink-500 p-6 text-center text-white sm:p-8">
        <p className="font-semibold">EVERY VALID TAP COUNTS</p>
-       <button aria-label="Tap heart" aria-describedby="tap-help" disabled={!session||!sessionReady} onPointerDown={event=>{event.preventDefault();const rect=event.currentTarget.getBoundingClientRect();heartTap(((event.clientX-rect.left)/rect.width)*100,((event.clientY-rect.top)/rect.height)*100);}} onClick={event=>{if(event.detail===0)heartTap();}} className="tap-button mx-auto my-5 flex h-36 w-36 items-center justify-center rounded-full border-8 border-white/30 bg-white/15 shadow-xl disabled:opacity-50"><Heart key={heartBurst} className="tap-heart" size={78} fill="white"/>{heartParticles.map(item=><span key={item.id} className="heart-particle" aria-hidden="true" style={{left:item.x+"%",top:item.y+"%",fontSize:item.size+"px","--dx":item.dx+"px","--rise":item.rise+"px"} as React.CSSProperties}>♥</span>)}</button>
+       <TapHeartButton disabled={!session||!sessionReady} onTap={heartTap}/>
        <span id="tap-help" className="sr-only">Tap or press Enter or Space to record a tap.</span>
        <p className="text-2xl font-black">{dailyTapCount.toLocaleString()} <span className="text-base font-medium">taps today</span></p>
        <p className="mt-1 text-xs text-rose-100">{pendingTaps.toLocaleString()} pending taps · saved across refreshes</p>
