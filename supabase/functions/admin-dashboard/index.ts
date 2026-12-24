@@ -26,7 +26,7 @@ Deno.serve(async (req) => {
     return new Response(JSON.stringify({ error: "Forbidden" }), { status: 403, headers: { ...cors, "Content-Type": "application/json" } });
   }
 
-  const [users, taps, withdrawals, wallets, reserve, recent, tapAnalytics] = await Promise.all([
+  const [users, taps, withdrawals, wallets, reserve, recent, tapAnalytics, withdrawalDetails] = await Promise.all([
     admin.from("profiles").select("id", { count: "exact", head: true }),
     admin.from("tap_events").select("id", { count: "exact", head: true }),
     admin.from("withdrawals").select("id, amount, status, requested_at", { count: "exact" }).order("requested_at", { ascending: false }).limit(20),
@@ -34,9 +34,10 @@ Deno.serve(async (req) => {
     admin.from("platform_reserve").select("balance").eq("id", 1).maybeSingle(),
     admin.from("transactions").select("amount, transaction_type, status, created_at").order("created_at", { ascending: false }).limit(10),
     userClient.rpc("admin_tap_analytics"),
+    userClient.rpc("admin_list_withdrawals", { p_admin_id: user.id }),
   ]);
 
-  const firstError = [users.error, taps.error, withdrawals.error, wallets.error, reserve.error, recent.error, tapAnalytics.error].find(Boolean);
+  const firstError = [users.error, taps.error, withdrawals.error, wallets.error, reserve.error, recent.error, tapAnalytics.error, withdrawalDetails.error].find(Boolean);
   if (firstError) return new Response(JSON.stringify({ error: "Could not load admin metrics", detail: firstError.message }), { status: 500, headers: { ...cors, "Content-Type": "application/json" } });
 
   const totals = (wallets.data ?? []).reduce((a, w) => ({
@@ -56,7 +57,12 @@ Deno.serve(async (req) => {
       platformReserve: Number(reserve.data?.balance ?? 0),
       pendingRequests: (withdrawals.data ?? []).filter(w => w.status === "pending").length,
     },
-    withdrawals: (withdrawals.data ?? []).map(w => ({ id: w.id, amount: Number(w.amount), status: w.status, requestedAt: w.requested_at })),
+    withdrawals: (withdrawalDetails.data ?? []).map(w => ({
+      id: w.id, userId: w.user_id, amount: Number(w.amount), payoutMethod: w.payout_method,
+      accountName: w.account_name, gcashNumber: w.gcash_number, status: w.status,
+      adminNote: w.admin_note, payoutReference: w.payout_reference,
+      requestedAt: w.requested_at, reviewedAt: w.reviewed_at, paidAt: w.paid_at,
+    })),
     recentTransactions: recent.data ?? [],
     tapAnalytics: tapAnalytics.data ?? null,
   }), { headers: { ...cors, "Content-Type": "application/json" } });
