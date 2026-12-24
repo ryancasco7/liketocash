@@ -26,16 +26,17 @@ Deno.serve(async (req) => {
     return new Response(JSON.stringify({ error: "Forbidden" }), { status: 403, headers: { ...cors, "Content-Type": "application/json" } });
   }
 
-  const [users, taps, withdrawals, wallets, reserve, recent] = await Promise.all([
+  const [users, taps, withdrawals, wallets, reserve, recent, tapAnalytics] = await Promise.all([
     admin.from("profiles").select("id", { count: "exact", head: true }),
     admin.from("tap_events").select("id", { count: "exact", head: true }),
     admin.from("withdrawals").select("id, amount, status, requested_at", { count: "exact" }).order("requested_at", { ascending: false }).limit(20),
     admin.from("wallets").select("lifetime_earned, available_balance, pending_withdrawal"),
     admin.from("platform_reserve").select("balance").eq("id", 1).maybeSingle(),
     admin.from("transactions").select("amount, transaction_type, status, created_at").order("created_at", { ascending: false }).limit(10),
+    admin.rpc("admin_tap_analytics"),
   ]);
 
-  const firstError = [users.error, taps.error, withdrawals.error, wallets.error, reserve.error, recent.error].find(Boolean);
+  const firstError = [users.error, taps.error, withdrawals.error, wallets.error, reserve.error, recent.error, tapAnalytics.error].find(Boolean);
   if (firstError) return new Response(JSON.stringify({ error: "Could not load admin metrics", detail: firstError.message }), { status: 500, headers: { ...cors, "Content-Type": "application/json" } });
 
   const totals = (wallets.data ?? []).reduce((a, w) => ({
@@ -57,5 +58,6 @@ Deno.serve(async (req) => {
     },
     withdrawals: (withdrawals.data ?? []).map(w => ({ id: w.id, amount: Number(w.amount), status: w.status, requestedAt: w.requested_at })),
     recentTransactions: recent.data ?? [],
+    tapAnalytics: tapAnalytics.data ?? null,
   }), { headers: { ...cors, "Content-Type": "application/json" } });
 });
