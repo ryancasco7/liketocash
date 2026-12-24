@@ -82,7 +82,3 @@ revoke all on function public.redeem_promo_code(text) from public, anon;
 grant execute on function public.admin_create_promo_code(integer,integer,integer) to authenticated;
 grant execute on function public.admin_list_promo_codes() to authenticated;
 grant execute on function public.redeem_promo_code(text) to authenticated;
-
-alter table public.transactions drop constraint if exists transactions_transaction_type_check;
-alter table public.transactions add constraint transactions_transaction_type_check
-check (transaction_type = any (array['tap_reward','referral_commission','daily_login_reward','withdrawal_hold','withdrawal_release','withdrawal_paid','admin_adjustment','promo_code_reward']));
