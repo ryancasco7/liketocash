@@ -12,6 +12,9 @@ export default function App(){
  const [signupReferral,setSignupReferral]=useState("");
  const [session,setSession]=useState<any>(null);
  const [wallet,setWallet]=useState<WalletData|null>(null);
+ const [adminData,setAdminData]=useState<any>(null);
+ const [adminError,setAdminError]=useState("");
+ const [adminLoading,setAdminLoading]=useState(false);
  const [refCode,setRefCode]=useState("");
  const [notice,setNotice]=useState("Connect Supabase to activate accounts and server-confirmed rewards.");
  const [busy,setBusy]=useState(false);
@@ -49,6 +52,23 @@ export default function App(){
   });
   return()=>subscription.unsubscribe();
  },[]);
+
+ useEffect(()=>{
+  const userId=session?.user?.id;
+  if(!supabase||!userId){setAdminData(null);setAdminError("");return;}
+  let cancelled=false;
+  setAdminLoading(true);
+  supabase.functions.invoke("admin-dashboard",{body:{}})
+   .then(({data,error})=>{
+    if(cancelled)return;
+    if(error){setAdminData(null);setAdminError(error.message||"Admin access unavailable.");}
+    else if(data?.role){setAdminData(data);setAdminError("");}
+    else{setAdminData(null);setAdminError(data?.error||"Admin access unavailable.");}
+   })
+   .catch((error)=>{if(!cancelled){setAdminData(null);setAdminError(error?.message||"Could not load admin dashboard.");}})
+   .finally(()=>{if(!cancelled)setAdminLoading(false);});
+  return()=>{cancelled=true;};
+ },[session?.user?.id]);
 
  // Keep rapid tap input in refs; publish counter changes at a steady cadence instead of
  // forcing the entire dashboard to render for every physical tap.
@@ -167,7 +187,31 @@ export default function App(){
    {session?<button onClick={()=>void signOut()} className="flex items-center gap-2 rounded-xl border bg-white px-3 py-2 text-sm"><LogOut size={16}/>Sign out</button>:<span className="text-sm text-gray-500">Heart Tap Rewards</span>}
   </header>
 
-  <section className="mt-7 grid gap-4 md:grid-cols-[1.3fr_.7fr]">
+  {session&&<section className="mt-6 panel p-5 sm:p-7">
+   <div className="flex flex-wrap items-center justify-between gap-3">
+    <div><p className="text-xs font-bold uppercase tracking-wide text-rose-600">Administration</p><h2 className="text-2xl font-black">Admin dashboard</h2><p className="text-sm text-gray-500">Secure account overview and platform monitoring.</p></div>
+    {adminData?<span className="rounded-full bg-emerald-50 px-3 py-1 text-xs font-bold text-emerald-700">{String(adminData.role).toUpperCase()} ACCESS</span>:adminLoading?<span className="text-sm text-gray-500">Checking admin access…</span>:null}
+   </div>
+   {adminData?.metrics?<>
+    <div className="mt-5 grid grid-cols-2 gap-3 md:grid-cols-3">
+     {[
+      ["Total users",adminData.metrics.totalUsers],
+      ["Tap batches",adminData.metrics.tapBatches],
+      ["Lifetime earned",php(adminData.metrics.lifetimeEarned)],
+      ["Available wallet funds",php(adminData.metrics.availableBalance)],
+      ["Pending withdrawals",php(adminData.metrics.pendingWithdrawal)],
+      ["Platform reserve",php(adminData.metrics.platformReserve)]
+     ].map(([label,value])=><div key={String(label)} className="rounded-xl bg-rose-50 p-4"><p className="text-xs text-gray-500">{label}</p><p className="mt-1 break-words text-xl font-black">{value}</p></div>)}
+    </div>
+    <div className="mt-5"><div className="flex items-center justify-between"><h3 className="font-bold">Withdrawal requests</h3><span className="text-xs text-gray-500">{adminData.metrics.pendingRequests} pending</span></div>
+     <div className="mt-2 space-y-2">
+      {(adminData.withdrawals??[]).length===0?<p className="rounded-lg bg-gray-50 p-3 text-sm text-gray-500">No withdrawal requests yet.</p>:(adminData.withdrawals??[]).map((item:any)=><div key={item.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border p-3"><div><p className="font-semibold">{php(item.amount)}</p><p className="text-xs text-gray-500">{new Date(item.requestedAt).toLocaleString()}</p></div><span className="rounded-full bg-gray-100 px-3 py-1 text-xs font-bold">{item.status}</span></div>)}
+     </div>
+    </div>
+    <p className="mt-4 rounded-lg bg-amber-50 p-3 text-xs text-amber-800">Read-only admin preview. Withdrawal approvals and real payouts remain disabled until secure payout workflows and full testing are completed.</p>
+   </>:adminError?<p className="mt-4 rounded-lg bg-gray-50 p-3 text-sm text-gray-600">This account does not have admin dashboard access. {adminError}</p>:null}
+  </section>}
+\n  <section className="mt-7 grid gap-4 md:grid-cols-[1.3fr_.7fr]">
    <div className="panel p-5 sm:p-7">
     <div className="flex justify-between"><div><p className="text-sm font-bold text-rose-600">AVAILABLE BALANCE</p><h2 className="mt-1 text-3xl font-black">{php(Number(wallet?.available_balance??0))}</h2><p className="text-sm text-gray-500">Lifetime earned: {php(Number(wallet?.lifetime_earned??0))}</p></div><Wallet className="text-rose-500" size={34}/></div>
     <div className="my-5 rounded-2xl bg-gradient-to-br from-rose-600 to-pink-500 p-6 text-center text-white">
