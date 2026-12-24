@@ -172,7 +172,24 @@ export default function App(){
   setBusy(false);
   setNotice(result.error?.message??(mode==="signup"?"Account created. Check your email if confirmation is enabled.":"Signed in."));
  }
- async function signOut(){await supabase?.auth.signOut();setNotice("Signed out.");}
+ async function signOut(){
+  if(!supabase)return;
+  setBusy(true);
+  try{
+   const {error}=await supabase.auth.signOut({scope:"local"});
+   if(error){setNotice("Sign out failed: "+error.message);return;}
+   setSession(null);
+   setWallet(null);
+   setRefCode("");
+   setAdminData(null);
+   setAdminError("");
+   setNotice("Signed out successfully. You can safely refresh this page.");
+  }catch(error){
+   setNotice("Sign out failed: "+(error instanceof Error?error.message:"Please check your connection and try again."));
+  }finally{
+   setBusy(false);
+  }
+ }
  function heartTap(){
   if(!session?.user){setNotice("Sign in first. Guest taps are never credited.");return;}
   if(!sessionReady){setNotice("Your secure tap session is starting. Please wait a moment.");return;}
@@ -184,7 +201,7 @@ export default function App(){
  return <main className="mx-auto max-w-5xl px-4 py-6 sm:px-6">
   <header className="flex items-center justify-between">
    <div className="flex items-center gap-3"><div className="rounded-2xl bg-rose-600 p-3 text-white"><Heart fill="currentColor"/></div><div><h1 className="text-2xl font-black">LikeToCash</h1><p className="text-xs text-rose-600">Every tap counts.</p></div></div>
-   {session?<button onClick={()=>void signOut()} className="flex items-center gap-2 rounded-xl border bg-white px-3 py-2 text-sm"><LogOut size={16}/>Sign out</button>:<span className="text-sm text-gray-500">Heart Tap Rewards</span>}
+   {session?<button disabled={busy} onClick={()=>void signOut()} className="flex items-center gap-2 rounded-xl border bg-white px-3 py-2 text-sm disabled:opacity-50"><LogOut size={16}/>{busy?"Signing out…":"Sign out"}</button>:<span className="text-sm text-gray-500">Heart Tap Rewards</span>}
   </header>
 
   {session&&adminData?.role==="admin"&&<section className="mt-6 panel p-5 sm:p-7">
