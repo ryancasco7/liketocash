@@ -32,6 +32,7 @@ export default function App(){
  const [withdrawalBusy,setWithdrawalBusy]=useState(false);
  const [adminPayoutReference,setAdminPayoutReference]=useState("");
  const [adminWithdrawalNote,setAdminWithdrawalNote]=useState("");
+ const [popup,setPopup]=useState<{title:string;message:string;kind:"success"|"error"|"info"}|null>(null);
  const adsenseClient=((import.meta.env.VITE_ADSENSE_CLIENT_ID as string|undefined)?.trim()||"ca-pub-8391063969377098");
  const adsenseSlot=(import.meta.env.VITE_ADSENSE_UPDATES_SLOT_ID as string|undefined)?.trim();
  const pendingRef=useRef(0);
@@ -334,14 +335,25 @@ export default function App(){
  }
  useEffect(()=>{if(activeView==="withdrawals"&&session?.user?.id)void loadUserWithdrawals();},[activeView,session?.user?.id]);
  async function submitWithdrawal(){
-  if(!supabase||!session?.user?.id){setNotice("Sign in before requesting a withdrawal.");return;}
+  if(!supabase||!session?.user?.id){setPopup({title:"Sign in required",message:"Please sign in before requesting a withdrawal.",kind:"info"});return;}
+  const requestedAmount=Number(withdrawalAmount);
   setWithdrawalBusy(true);
-  const {error}=await supabase.rpc("request_gcash_withdrawal",{p_amount:Number(withdrawalAmount),p_account_name:gcashName,p_gcash_number:gcashNumber});
+  const {error}=await supabase.rpc("request_gcash_withdrawal",{p_amount:requestedAmount,p_account_name:gcashName,p_gcash_number:gcashNumber});
+  if(error){
+   await refreshWallet(session.user.id);
+   setWithdrawalBusy(false);
+   if(/insufficient available balance/i.test(error.message)){
+    const available=Number(wallet?.available_balance??0);
+    setPopup({title:"Insufficient balance",message:"You requested "+php(requestedAmount)+", but your available balance is "+php(available)+". Your withdrawal was not submitted and no funds were deducted. Earn more or enter a lower amount, then try again.",kind:"error"});
+   }else{
+    setPopup({title:"Withdrawal request failed",message:error.message||"We couldn't submit your request. Please try again.",kind:"error"});
+   }
+   return;
+  }
   setWithdrawalBusy(false);
-  if(error){setNotice("Withdrawal request failed: "+error.message);return;}
-  setNotice("GCash withdrawal request submitted. Your funds are reserved pending admin review.");
   setGcashName("");setGcashNumber("");setWithdrawalAmount("100");
   await Promise.all([refreshWallet(session.user.id),loadUserWithdrawals()]);
+  setPopup({title:"Request submitted",message:"Your GCash withdrawal request was submitted successfully. The requested amount is now reserved while an administrator reviews it.",kind:"success"});
  }
  async function reviewWithdrawal(id:string,action:"approve"|"reject"|"paid"){
   if(!supabase)return;
@@ -477,6 +489,16 @@ export default function App(){
  <p className="rounded-lg bg-gray-50 p-3 text-xs text-gray-500">Analytics use verified, server-accepted tap counts and Philippine calendar dates. Pending or rejected taps are excluded.</p>
 </section>}<div className="mt-6"><div className="flex items-center justify-between"><h3 className="font-bold text-gray-900">GCash withdrawal management</h3><span className="text-xs text-gray-500">{adminData.metrics.pendingRequests} pending</span></div><div className="mt-3 space-y-3">{(adminData.withdrawals??[]).length===0?<p className="rounded-lg bg-gray-50 p-3 text-sm text-gray-500">No withdrawal requests yet.</p>:(adminData.withdrawals??[]).map((item:any)=><div key={item.id} className="rounded-xl border border-rose-100 p-4"><div className="flex flex-wrap items-center justify-between gap-2"><div><p className="font-bold">{php(item.amount)} · {item.payoutMethod}</p><p className="text-xs text-gray-500">{new Date(item.requestedAt).toLocaleString()} · User {item.userId}</p></div><span className="rounded-full bg-gray-100 px-3 py-1 text-xs font-bold uppercase">{item.status}</span></div><div className="mt-3 grid gap-2 rounded-lg bg-gray-50 p-3 text-sm"><p><strong>GCash name:</strong> {item.accountName}</p><p><strong>GCash number:</strong> <span className="font-mono">{item.gcashNumber||"Unavailable"}</span></p>{item.payoutReference&&<p><strong>Payment reference:</strong> {item.payoutReference}</p>}{item.adminNote&&<p><strong>Note:</strong> {item.adminNote}</p>}</div>{(item.status==="pending"||item.status==="approved")&&<div className="mt-3 flex flex-wrap gap-2">{item.status==="pending"&&<button disabled={withdrawalBusy} onClick={()=>void reviewWithdrawal(item.id,"approve")} className="rounded-lg bg-emerald-600 px-3 py-2 text-xs font-bold text-white disabled:opacity-50">Approve</button>}<button disabled={withdrawalBusy} onClick={()=>void reviewWithdrawal(item.id,"reject")} className="rounded-lg bg-rose-600 px-3 py-2 text-xs font-bold text-white disabled:opacity-50">Reject & return funds</button>{item.status==="approved"&&<><input value={adminPayoutReference} onChange={e=>setAdminPayoutReference(e.target.value)} placeholder="GCash transaction reference" className="min-w-[180px] flex-1 rounded-lg border px-3 py-2 text-xs"/><button disabled={withdrawalBusy||!adminPayoutReference.trim()} onClick={()=>void reviewWithdrawal(item.id,"paid")} className="rounded-lg bg-blue-600 px-3 py-2 text-xs font-bold text-white disabled:opacity-50">Mark paid</button></>}</div>}</div>)}</div></div><p className="mt-5 rounded-lg bg-amber-50 p-3 text-xs text-amber-800">Manual payouts only. Send the GCash transfer in your GCash app first; then mark the request paid and enter its transaction reference. Never mark a request paid before the transfer succeeds.</p></>:adminLoading?<p className="mt-5 text-sm text-gray-500">Loading admin metrics…</p>:<p className="mt-5 rounded-lg bg-gray-50 p-3 text-sm text-gray-600">{adminError||"Admin dashboard data is unavailable."}</p>}</section>}
     <p role="status" className="mt-5 rounded-xl border border-rose-100 bg-white p-3 text-sm text-gray-600">{notice}</p>
+    {popup&&<div className="fixed inset-0 z-[100] flex items-center justify-center bg-gray-950/60 p-4" role="presentation" onMouseDown={e=>{if(e.target===e.currentTarget)setPopup(null);}}>
+     <div role="alertdialog" aria-modal="true" aria-labelledby="withdrawal-popup-title" className="w-full max-w-sm rounded-3xl bg-white p-6 shadow-2xl">
+      <div className={"mx-auto flex h-14 w-14 items-center justify-center rounded-full "+(popup.kind==="success"?"bg-emerald-100 text-emerald-600":popup.kind==="error"?"bg-rose-100 text-rose-600":"bg-blue-100 text-blue-600")}>
+       {popup.kind==="success"?<ShieldCheck size={28}/>:popup.kind==="error"?<Wallet size={28}/>:<ShieldCheck size={28}/>}
+      </div>
+      <h3 id="withdrawal-popup-title" className="mt-4 text-center text-xl font-black text-gray-900">{popup.title}</h3>
+      <p className="mt-2 text-center text-sm leading-6 text-gray-600">{popup.message}</p>
+      <button autoFocus onClick={()=>setPopup(null)} className="mt-6 w-full rounded-xl bg-rose-600 px-4 py-3 font-bold text-white shadow-sm transition hover:bg-rose-700">Okay, got it</button>
+     </div>
+    </div>}
     {!isSupabaseConfigured&&<p className="mt-3 text-center text-xs font-bold text-amber-700">Setup required: Supabase environment variables are not configured.</p>}
     <footer className="py-8 text-center text-xs text-gray-400">LikeToCash · PHP rewards · Manual GCash withdrawals · Admin review required.</footer>
    </main>
