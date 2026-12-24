@@ -223,23 +223,28 @@ export default function App(){
   setPendingTaps(pendingRef.current);
   void refreshDailyTapCount();
   let timer:number|undefined;
+  let startingSession=false;
   async function begin(){
+   if(cancelled||startingSession||!navigator.onLine)return;
+   startingSession=true;
    setSessionReady(false);
-   const {data,error}=await supabase!.functions.invoke("start-tap-session",{body:{}});
-   if(cancelled)return;
-   if(error||!data?.session_id){
-    showFeedback("Tap session unavailable",error?.message??"We couldn't start a secure tap session. Please retry.","error");
-    return;
+   try{
+    const {data,error}=await supabase!.functions.invoke("start-tap-session",{body:{}});
+    if(cancelled)return;
+    if(error||!data?.session_id){
+     setNotice("Offline or reconnecting. Auto taps are being saved on this device and will sync when internet returns.");
+     return;
+    }
+    tapSessionRef.current=data.session_id;
+    lastBatchAtRef.current=Date.now();
+    setSessionReady(true);
+    setNotice("Secure tap session active. Offline auto taps will sync when your connection returns.");
+   }finally{
+    startingSession=false;
    }
-   tapSessionRef.current=data.session_id;
-   lastBatchAtRef.current=Date.now();
-   setSessionReady(true);
-   setNotice("Secure tap session active. Your accepted taps are credited by the server.");
-   // Batch for five seconds to reduce Edge Function and database request volume.
-   timer=window.setInterval(()=>void flush(),5000);
   }
   async function flush(){
-   if(cancelled||flushBusyRef.current||!tapSessionRef.current||pendingRef.current<1)return;
+   if(cancelled||!navigator.onLine||flushBusyRef.current||!tapSessionRef.current||pendingRef.current<1)return;
    let batch=retryRef.current;
    if(!batch){
     // Keep a safety margin for network and clock differences. Server independently validates cadence.
@@ -298,8 +303,17 @@ export default function App(){
    }
   }
   void begin();
+  // Retry session creation and queued-batch delivery after network interruptions.
+  timer=window.setInterval(()=>{
+   if(!navigator.onLine)return;
+   if(!tapSessionRef.current)void begin();
+   else void flush();
+  },5000);
+  const handleOnline=()=>{if(!tapSessionRef.current)void begin();else void flush();};
+  window.addEventListener("online",handleOnline);
   return()=>{
    cancelled=true;
+   window.removeEventListener("online",handleOnline);
    if(timer!==undefined)window.clearInterval(timer);
    tapSessionRef.current="";
    retryRef.current=null;
@@ -437,16 +451,17 @@ export default function App(){
  useEffect(()=>{
   const userId=session?.user?.id;
   const expiry=autoTapExpiresAt?new Date(autoTapExpiresAt).getTime():0;
-  if(!userId||!sessionReady||!expiry||expiry<=Date.now())return;
+  if(!userId||!expiry||expiry<=Date.now())return;
   const timer=window.setInterval(()=>{
    if(Date.now()>=expiry){setAutoTapExpiresAt(null);return;}
    if(document.visibilityState!=="visible")return;
+   if(pendingRef.current>=1000000)return;
    pendingRef.current+=1;
    setPendingTaps(pendingRef.current);
    persistTapQueue(userId);
   },1000);
   return()=>window.clearInterval(timer);
- },[session?.user?.id,sessionReady,autoTapExpiresAt]);
+ },[session?.user?.id,autoTapExpiresAt]);
 
  const navItems=[
   {id:"dashboard" as const,label:"Dashboard",icon:Home},
@@ -557,7 +572,7 @@ export default function App(){
   <label className="text-sm font-semibold text-gray-700">Type of Reward<select value={promoRewardType} onChange={e=>setPromoRewardType(e.target.value)} className="mt-1 w-full rounded-xl border border-rose-200 px-3 py-3"><option value="taps">Taps</option><option value="multiplier">Taps Multiplier</option><option value="auto_tap">Auto Tap</option></select></label>
   {promoRewardType==="taps"&&<label className="text-sm font-semibold text-gray-700">Value (taps: 10,000–1,000,000)<input type="number" min="10000" max="1000000" step="1" required value={promoTapValue} onChange={e=>setPromoTapValue(e.target.value)} className="mt-1 w-full rounded-xl border border-rose-200 px-3 py-3"/></label>}
   {promoRewardType==="multiplier"&&<label className="text-sm font-semibold text-gray-700">Taps multiplier<select value={promoMultiplier} onChange={e=>setPromoMultiplier(e.target.value)} className="mt-1 w-full rounded-xl border border-rose-200 px-3 py-3"><option value="2">2x</option><option value="3">3x</option><option value="4">4x</option><option value="5">5x</option></select><span className="mt-1 block text-xs font-normal text-gray-500">Applies to tap earnings for the selected code duration.</span></label>}
-  {promoRewardType==="auto_tap"&&<label className="text-sm font-semibold text-gray-700">Auto tap duration<select value={promoAutoTapMinutes} onChange={e=>setPromoAutoTapMinutes(e.target.value)} className="mt-1 w-full rounded-xl border border-rose-200 px-3 py-3"><option value="30">30 minutes</option><option value="60">1 hour</option><option value="180">3 hours</option><option value="360">6 hours</option><option value="720">12 hours</option><option value="1440">24 hours</option></select><span className="mt-1 block text-xs font-normal text-gray-500">One verified tap per second while the app is open and visible.</span></label>}
+  {promoRewardType==="auto_tap"&&<label className="text-sm font-semibold text-gray-700">Auto tap duration<select value={promoAutoTapMinutes} onChange={e=>setPromoAutoTapMinutes(e.target.value)} className="mt-1 w-full rounded-xl border border-rose-200 px-3 py-3"><option value="30">30 minutes</option><option value="60">1 hour</option><option value="180">3 hours</option><option value="360">6 hours</option><option value="720">12 hours</option><option value="1440">24 hours</option></select><span className="mt-1 block text-xs font-normal text-gray-500">One tap per second while the app is open and visible, including when offline; taps sync after reconnection.</span></label>}
   <label className="text-sm font-semibold text-gray-700">Code validity (hours)<input type="number" min="1" max="8760" step="1" required value={promoDurationHours} onChange={e=>setPromoDurationHours(e.target.value)} className="mt-1 w-full rounded-xl border border-rose-200 px-3 py-3"/><span className="mt-1 block text-xs font-normal text-gray-500">{promoRewardType==="multiplier"?"The multiplier also lasts this long after redemption.":"How long users can redeem this code."}</span></label>
   <label className="text-sm font-semibold text-gray-700">Number of slots<input type="number" min="1" max="100000" step="1" required value={promoSlots} onChange={e=>setPromoSlots(e.target.value)} className="mt-1 w-full rounded-xl border border-rose-200 px-3 py-3"/></label>
   <div className="flex items-end"><button disabled={promoBusy} className="w-full rounded-xl bg-rose-600 px-4 py-3 font-bold text-white disabled:opacity-50">{promoBusy?"Generating…":"Generate 6-digit code"}</button></div>
@@ -565,7 +580,7 @@ export default function App(){
  {createdPromoCode&&<div className="mt-4 rounded-xl bg-emerald-50 p-4"><p className="text-xs font-bold uppercase text-emerald-700">New code — copy before leaving</p><div className="mt-2 flex flex-wrap items-center justify-between gap-2"><strong className="font-mono text-3xl tracking-[0.25em] text-gray-900">{createdPromoCode.code}</strong><button onClick={()=>void navigator.clipboard.writeText(createdPromoCode.code).then(()=>showFeedback("Copied","Promo code copied to clipboard.","success")).catch(()=>showFeedback("Copy failed","Please copy the code manually.","error"))} className="rounded-lg border border-emerald-200 bg-white px-3 py-2 text-sm font-bold text-emerald-800">Copy code</button></div><p className="mt-2 text-xs text-emerald-800">{createdPromoCode.reward_type==="multiplier"?String(createdPromoCode.multiplier)+"x tap multiplier":createdPromoCode.reward_type==="auto_tap"?"Auto tap · "+({30:"30 minutes",60:"1 hour",180:"3 hours",360:"6 hours",720:"12 hours",1440:"24 hours"} as Record<number,string>)[Number(createdPromoCode.auto_tap_minutes)]:Number(createdPromoCode.tap_value).toLocaleString()+" bonus taps"} · {createdPromoCode.slots} slots · code expires {new Date(createdPromoCode.expires_at).toLocaleString()}</p></div>}
  <div className="mt-5 flex items-center justify-between"><h4 className="font-bold text-gray-900">Created codes</h4><button onClick={()=>void loadPromoCodes()} className="text-sm font-bold text-rose-600">Refresh</button></div>
  <div className="mt-3 space-y-2">{promoCodes.length?promoCodes.map(row=><div key={row.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-gray-50 p-3"><div><p className="font-mono text-lg font-black tracking-widest text-gray-900">{row.code}</p><p className="text-xs text-gray-500">{row.reward_type==="multiplier"?String(row.multiplier)+"x multiplier · "+row.duration_hours+"h":row.reward_type==="auto_tap"?"Auto tap · "+({30:"30m",60:"1h",180:"3h",360:"6h",720:"12h",1440:"24h"} as Record<number,string>)[Number(row.auto_tap_minutes)]:Number(row.tap_value).toLocaleString()+" taps"} · {row.redemption_count}/{row.max_redemptions} slots used</p><p className="text-xs text-gray-500">Expires {new Date(row.expires_at).toLocaleString()}</p></div><span className={"rounded-full px-3 py-1 text-xs font-bold "+(row.is_active&&new Date(row.expires_at)>new Date()&&row.redemption_count<row.max_redemptions?"bg-emerald-100 text-emerald-700":"bg-gray-200 text-gray-600")}>{!row.is_active?"Inactive":new Date(row.expires_at)<=new Date()?"Expired":row.redemption_count>=row.max_redemptions?"Fully redeemed":"Active"}</span></div>):<p className="rounded-xl bg-gray-50 p-3 text-sm text-gray-500">No reward codes created yet.</p>}</div>
- <p className="mt-3 text-xs leading-5 text-gray-500">Tap codes credit wallet bonuses. Multipliers increase only the redeemer's verified tap reward, not referral commissions. Auto tap submits one verified tap per second while the app is open and visible; it does not run offline or with the page closed.</p>
+ <p className="mt-3 text-xs leading-5 text-gray-500">Tap codes credit wallet bonuses. Multipliers increase only the redeemer's verified tap reward, not referral commissions. Auto tap adds one pending tap per second while the app is open and visible, even without internet. Pending taps are saved on this device and submitted for server verification after reconnection. It cannot run while the browser is closed.</p>
 </section>
 {adminData.tapAnalytics&&<section className="mt-7 space-y-5">
  <div><div className="mb-3 flex items-center gap-2"><Heart className="text-rose-600" size={20}/><h3 className="text-lg font-black text-gray-900">Tap Analytics</h3></div>
