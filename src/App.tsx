@@ -26,6 +26,8 @@ export default function App(){
  const [mobileNavOpen,setMobileNavOpen]=useState(false);
  const [pendingTaps,setPendingTaps]=useState(0);
  const [heartBurst,setHeartBurst]=useState(0);
+ const [heartParticles,setHeartParticles]=useState<Array<{id:number;x:number;y:number;dx:number;rise:number;size:number}>>([]);
+ const heartParticleId=useRef(0);
  const [dailyTapCount,setDailyTapCount]=useState(0);
  const [sessionReady,setSessionReady]=useState(false);
  const [dailyBonusMessage,setDailyBonusMessage]=useState("Sign in to receive your daily ₱0.50 bonus.");
@@ -440,10 +442,19 @@ export default function App(){
   await loadPromoCodes();
   showFeedback("Promo code created","Your 6-digit code is ready. Copy it and share it with eligible users.","success");
  }
- function heartTap(){
+ function heartTap(x=50,y=50){
   if(!session?.user){showFeedback("Sign in to earn","Guest taps are not credited. Sign in or create an account to start earning.","info");return;}
   if(!sessionReady){showFeedback("Getting things ready","Your secure tap session is starting. Please wait a moment.","info");return;}
   setHeartBurst(value=>value+1);
+  const burst=Array.from({length:3},(_,index)=>{
+   const id=++heartParticleId.current;
+   return {id,x,y,dx:(Math.random()-.5)*90,rise:85+Math.random()*65,size:24+Math.random()*18};
+  });
+  setHeartParticles(current=>[...current,...burst].slice(-36));
+  window.setTimeout(()=>{
+   const expired=new Set(burst.map(item=>item.id));
+   setHeartParticles(current=>current.filter(item=>!expired.has(item.id)));
+  },1150);
   pendingRef.current+=1;
   setPendingTaps(pendingRef.current);
   persistTapQueue(session.user.id);
@@ -510,7 +521,7 @@ export default function App(){
   </div>
  </div>;
  return <div className="min-h-screen bg-rose-50/60 lg:flex">
-  <style>{`\n   @keyframes ltc-heart-pop{0%{transform:scale(.62) rotate(-12deg)}32%{transform:scale(1.28) rotate(7deg)}58%{transform:scale(.92) rotate(-4deg)}78%{transform:scale(1.08)}100%{transform:scale(1) rotate(0)}}\n   @keyframes ltc-heart-glow{0%{box-shadow:0 0 0 0 rgba(255,255,255,.55),0 12px 28px rgba(136,19,55,.2)}45%{box-shadow:0 0 0 18px rgba(255,255,255,0),0 12px 34px rgba(136,19,55,.28)}100%{box-shadow:0 0 0 26px rgba(255,255,255,0),0 12px 28px rgba(136,19,55,.2)}}\n   @keyframes ltc-heart-float{0%{opacity:0;transform:translate(-50%,-50%) scale(.35) rotate(0)}15%{opacity:1}100%{opacity:0;transform:translate(calc(-50% + var(--dx)),calc(-50% + var(--dy))) scale(1.15) rotate(var(--rot))}}\n   .tap-button{position:relative;isolation:isolate;overflow:visible;transition:transform .14s ease,filter .14s ease;touch-action:manipulation;-webkit-tap-highlight-color:transparent}\n   .tap-button:active{transform:scale(.93);filter:brightness(1.12)}\n   .tap-heart{filter:drop-shadow(0 3px 5px rgba(136,19,55,.25));animation:ltc-heart-pop .42s cubic-bezier(.2,.8,.2,1) both}\n   .tap-button:has(.heart-burst){animation:ltc-heart-glow .55s ease-out}\n   .heart-burst{position:absolute;inset:0;pointer-events:none;z-index:3}\n   .heart-spark{position:absolute;left:50%;top:50%;font-size:22px;line-height:1;color:#fff;opacity:0;text-shadow:0 2px 8px rgba(136,19,55,.25);animation:ltc-heart-float .68s ease-out forwards}\n   .heart-spark:nth-child(1){--dx:0px;--dy:-78px;--rot:-12deg}.heart-spark:nth-child(2){--dx:58px;--dy:-52px;--rot:18deg}.heart-spark:nth-child(3){--dx:76px;--dy:4px;--rot:28deg}.heart-spark:nth-child(4){--dx:52px;--dy:62px;--rot:12deg}.heart-spark:nth-child(5){--dx:0px;--dy:78px;--rot:-10deg}.heart-spark:nth-child(6){--dx:-58px;--dy:56px;--rot:-20deg}.heart-spark:nth-child(7){--dx:-76px;--dy:0px;--rot:-30deg}.heart-spark:nth-child(8){--dx:-54px;--dy:-58px;--rot:-15deg}\n   @media(prefers-reduced-motion:reduce){.tap-heart,.tap-button:has(.heart-burst),.heart-spark{animation:none!important}.tap-button{transition:none}}\n  `}</style>
+  <style>{`\n   @keyframes ltc-heart-pop{0%{transform:scale(.62) rotate(-12deg)}32%{transform:scale(1.28) rotate(7deg)}58%{transform:scale(.92) rotate(-4deg)}78%{transform:scale(1.08)}100%{transform:scale(1) rotate(0)}}\n   @keyframes ltc-heart-glow{0%{box-shadow:0 0 0 0 rgba(255,255,255,.55),0 12px 28px rgba(136,19,55,.2)}45%{box-shadow:0 0 0 18px rgba(255,255,255,0),0 12px 34px rgba(136,19,55,.28)}100%{box-shadow:0 0 0 26px rgba(255,255,255,0),0 12px 28px rgba(136,19,55,.2)}}\n   @keyframes ltc-tiktok-like{0%{opacity:0;transform:translate(-50%,-45%) scale(.25) rotate(-12deg)}12%{opacity:1;transform:translate(-50%,-55%) scale(1.18) rotate(8deg)}28%{transform:translate(calc(-50% + var(--dx)*.35),-75%) scale(1) rotate(-5deg)}100%{opacity:0;transform:translate(calc(-50% + var(--dx)),calc(-50% - var(--rise))) scale(.72) rotate(18deg)}}\n   .tap-button{position:relative;isolation:isolate;overflow:visible;transition:transform .14s ease,filter .14s ease;touch-action:manipulation;-webkit-tap-highlight-color:transparent}\n   .tap-button:active{transform:scale(.93);filter:brightness(1.12)}\n   .tap-heart{filter:drop-shadow(0 3px 5px rgba(136,19,55,.25));animation:ltc-heart-pop .42s cubic-bezier(.2,.8,.2,1) both}\n   .tap-button:has(.heart-burst){animation:ltc-heart-glow .55s ease-out}\n   .heart-burst{position:absolute;inset:0;pointer-events:none;z-index:3}\n   .heart-particle{position:absolute;pointer-events:none;line-height:1;color:#fff;opacity:0;filter:drop-shadow(0 2px 5px rgba(136,19,55,.28));animation:ltc-tiktok-like 1.05s cubic-bezier(.18,.72,.25,1) forwards}\n   @media(prefers-reduced-motion:reduce){.tap-heart,.tap-button:has(.heart-burst),.heart-particle{animation:none!important}.tap-button{transition:none}}\n  `}</style>
   <aside className="hidden w-64 shrink-0 border-r border-rose-100 bg-white lg:fixed lg:inset-y-0 lg:flex">{sidebar}</aside>
   {mobileNavOpen&&<div className="fixed inset-0 z-50 lg:hidden"><button aria-label="Close navigation overlay" onClick={()=>setMobileNavOpen(false)} className="absolute inset-0 bg-gray-950/40"/><aside className="absolute inset-y-0 left-0 w-[min(82vw,300px)] shadow-2xl">{sidebar}</aside></div>}
   <div className="min-w-0 flex-1 lg:ml-64">
@@ -536,7 +547,7 @@ export default function App(){
       <div className="mb-4 flex flex-wrap items-center justify-between gap-2"><div><p className="text-xs font-bold uppercase tracking-wide text-rose-600">Tap-to-earn game</p><h3 className="text-xl font-black text-gray-900">Tap the heart</h3></div><span className={`rounded-full px-3 py-1 text-xs font-bold ${sessionReady?"bg-emerald-50 text-emerald-700":"bg-amber-50 text-amber-700"}`}>{sessionReady?"Secure session active":session?"Starting secure session…":"Sign in required"}</span></div>
       <div className="rounded-2xl bg-gradient-to-br from-rose-600 to-pink-500 p-6 text-center text-white sm:p-8">
        <p className="font-semibold">EVERY VALID TAP COUNTS</p>
-       <button aria-label="Tap heart" aria-describedby="tap-help" disabled={!session||!sessionReady} onPointerDown={event=>{event.preventDefault();heartTap();}} onClick={event=>{if(event.detail===0)heartTap();}} className="tap-button mx-auto my-5 flex h-36 w-36 items-center justify-center rounded-full border-8 border-white/30 bg-white/15 shadow-xl disabled:opacity-50"><Heart key={heartBurst} className="tap-heart" size={78} fill="white"/>{heartBurst>0&&<span key={heartBurst} className="heart-burst" aria-hidden="true">{Array.from({length:8},(_,i)=><span key={i} className="heart-spark">♥</span>)}</span>}</button>
+       <button aria-label="Tap heart" aria-describedby="tap-help" disabled={!session||!sessionReady} onPointerDown={event=>{event.preventDefault();const rect=event.currentTarget.getBoundingClientRect();heartTap(((event.clientX-rect.left)/rect.width)*100,((event.clientY-rect.top)/rect.height)*100);}} onClick={event=>{if(event.detail===0)heartTap();}} className="tap-button mx-auto my-5 flex h-36 w-36 items-center justify-center rounded-full border-8 border-white/30 bg-white/15 shadow-xl disabled:opacity-50"><Heart key={heartBurst} className="tap-heart" size={78} fill="white"/>{heartParticles.map(item=><span key={item.id} className="heart-particle" aria-hidden="true" style={{left:item.x+"%",top:item.y+"%",fontSize:item.size+"px","--dx":item.dx+"px","--rise":item.rise+"px"} as React.CSSProperties}>♥</span>)}</button>
        <span id="tap-help" className="sr-only">Tap or press Enter or Space to record a tap.</span>
        <p className="text-2xl font-black">{dailyTapCount.toLocaleString()} <span className="text-base font-medium">taps today</span></p>
        <p className="mt-1 text-xs text-rose-100">{pendingTaps.toLocaleString()} pending taps · saved across refreshes</p>
