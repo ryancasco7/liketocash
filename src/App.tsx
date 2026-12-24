@@ -1,5 +1,5 @@
 import {useEffect,useRef,useState} from "react";
-import {Heart,Wallet,Users,ShieldCheck,LogIn,LogOut,Gift,Loader2,Home,MousePointerClick,Menu,X,LayoutDashboard} from "lucide-react";
+import {Heart,Wallet,Users,ShieldCheck,LogIn,LogOut,Loader2,Home,MousePointerClick,Menu,X,LayoutDashboard} from "lucide-react";
 import {isSupabaseConfigured,supabase} from "./lib/supabase";
 
 type WalletData={available_balance:number;lifetime_earned:number};
