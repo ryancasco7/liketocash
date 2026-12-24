@@ -1,5 +1,5 @@
 import {useEffect,useRef,useState} from "react";
-import {Heart,Wallet,Users,ShieldCheck,LogIn,LogOut,Gift,Loader2} from "lucide-react";
+import {Heart,Wallet,Users,ShieldCheck,LogIn,LogOut,Gift,Loader2,Home,MousePointerClick,Menu,X,LayoutDashboard} from "lucide-react";
 import {isSupabaseConfigured,supabase} from "./lib/supabase";
 
 type WalletData={available_balance:number;lifetime_earned:number};
@@ -18,6 +18,8 @@ export default function App(){
  const [refCode,setRefCode]=useState("");
  const [notice,setNotice]=useState("Connect Supabase to activate accounts and server-confirmed rewards.");
  const [busy,setBusy]=useState(false);
+ const [activeView,setActiveView]=useState<"dashboard"|"referrals"|"withdrawals"|"security"|"admin">("dashboard");
+ const [mobileNavOpen,setMobileNavOpen]=useState(false);
  const [localTaps,setLocalTaps]=useState(0);
  const [pendingTaps,setPendingTaps]=useState(0);
  const [acceptedTaps,setAcceptedTaps]=useState(0);
@@ -216,72 +218,79 @@ export default function App(){
   if(typeof navigator!=="undefined"&&"vibrate" in navigator)navigator.vibrate?.(8);
  }
 
- return <main className="mx-auto max-w-5xl px-4 py-6 sm:px-6">
-  <header className="flex items-center justify-between">
-   <div className="flex items-center gap-3"><div className="rounded-2xl bg-rose-600 p-3 text-white"><Heart fill="currentColor"/></div><div><h1 className="text-2xl font-black">LikeToCash</h1><p className="text-xs text-rose-600">Every tap counts.</p></div></div>
-   {session?<button disabled={busy} onClick={()=>void signOut()} className="flex items-center gap-2 rounded-xl border bg-white px-3 py-2 text-sm disabled:opacity-50"><LogOut size={16}/>{busy?"Signing out…":"Sign out"}</button>:<span className="text-sm text-gray-500">Heart Tap Rewards</span>}
-  </header>
-
-  {session&&adminData?.role==="admin"&&<section className="mt-6 panel p-5 sm:p-7">
-   <div className="flex flex-wrap items-center justify-between gap-3">
-    <div><p className="text-xs font-bold uppercase tracking-wide text-rose-600">Administration</p><h2 className="text-2xl font-black">Admin dashboard</h2><p className="text-sm text-gray-500">Secure account overview and platform monitoring.</p></div>
-    {adminData?<span className="rounded-full bg-emerald-50 px-3 py-1 text-xs font-bold text-emerald-700">{String(adminData.role).toUpperCase()} ACCESS</span>:adminLoading?<span className="text-sm text-gray-500">Checking admin access…</span>:null}
-   </div>
-   {adminData?.metrics?<>
-    <div className="mt-5 grid grid-cols-2 gap-3 md:grid-cols-3">
-     {[
-      ["Total users",adminData.metrics.totalUsers],
-      ["Tap batches",adminData.metrics.tapBatches],
-      ["Lifetime earned",php(adminData.metrics.lifetimeEarned)],
-      ["Available wallet funds",php(adminData.metrics.availableBalance)],
-      ["Pending withdrawals",php(adminData.metrics.pendingWithdrawal)],
-      ["Platform reserve",php(adminData.metrics.platformReserve)]
-     ].map(([label,value])=><div key={String(label)} className="rounded-xl bg-rose-50 p-4"><p className="text-xs text-gray-500">{label}</p><p className="mt-1 break-words text-xl font-black">{value}</p></div>)}
+ const navItems=[
+  {id:"dashboard" as const,label:"Dashboard",icon:Home},
+  {id:"referrals" as const,label:"Referrals",icon:Users},
+  {id:"withdrawals" as const,label:"Withdrawals",icon:Wallet},
+  {id:"security" as const,label:"Account & Security",icon:ShieldCheck},
+  ...(session&&adminData?.role==="admin"?[{id:"admin" as const,label:"Admin dashboard",icon:LayoutDashboard}]:[])
+ ];
+ const pageTitles:Record<typeof activeView,string>={
+  dashboard:"Dashboard",referrals:"Referral program",withdrawals:"Withdrawals",
+  security:"Account & Security",admin:"Admin dashboard"
+ };
+ function navigate(view:typeof activeView){
+  setActiveView(view);
+  setMobileNavOpen(false);
+ }
+ const sidebar=<div className="flex h-full flex-col bg-white">
+  <div className="flex items-center gap-3 border-b border-rose-100 px-5 py-5">
+   <div className="rounded-xl bg-rose-600 p-2.5 text-white"><Heart fill="currentColor" size={22}/></div>
+   <div><p className="text-lg font-black text-gray-900">LikeToCash</p><p className="text-xs text-rose-600">Every tap counts.</p></div>
+   <button aria-label="Close navigation" onClick={()=>setMobileNavOpen(false)} className="ml-auto rounded-lg p-2 text-gray-500 hover:bg-rose-50 lg:hidden"><X size={20}/></button>
+  </div>
+  <div className="px-4 pt-6"><p className="px-3 text-[11px] font-bold uppercase tracking-widest text-gray-400">Workspace</p>
+   <nav className="mt-3 space-y-1" aria-label="Main navigation">
+    {navItems.map(item=>{const Icon=item.icon;return <button key={item.id} onClick={()=>navigate(item.id)} aria-current={activeView===item.id?"page":undefined} className={`flex w-full items-center gap-3 rounded-xl px-3 py-3 text-left text-sm font-semibold transition ${activeView===item.id?"bg-rose-600 text-white shadow-md shadow-rose-200":"text-gray-600 hover:bg-rose-50 hover:text-rose-700"}`}><Icon size={18}/><span>{item.label}</span></button>;})}
+   </nav>
+  </div>
+  <div className="mt-auto p-4">
+   <div className="rounded-2xl bg-rose-50 p-4"><div className="flex items-center gap-2 text-sm font-bold text-rose-800"><ShieldCheck size={17}/>Safe rewards</div><p className="mt-2 text-xs leading-5 text-rose-700">Verified taps and secure account sessions help protect your rewards.</p></div>
+   <p className="mt-4 text-center text-[11px] text-gray-400">LikeToCash · v1.0</p>
+  </div>
+ </div>;
+ return <div className="min-h-screen bg-rose-50/60 lg:flex">
+  <aside className="hidden w-64 shrink-0 border-r border-rose-100 bg-white lg:fixed lg:inset-y-0 lg:flex">{sidebar}</aside>
+  {mobileNavOpen&&<div className="fixed inset-0 z-50 lg:hidden"><button aria-label="Close navigation overlay" onClick={()=>setMobileNavOpen(false)} className="absolute inset-0 bg-gray-950/40"/><aside className="absolute inset-y-0 left-0 w-[min(82vw,300px)] shadow-2xl">{sidebar}</aside></div>}
+  <div className="min-w-0 flex-1 lg:ml-64">
+   <header className="sticky top-0 z-30 flex items-center justify-between border-b border-rose-100 bg-white/95 px-4 py-3 backdrop-blur sm:px-6 lg:px-8">
+    <div className="flex items-center gap-3">
+     <button aria-label="Open navigation" onClick={()=>setMobileNavOpen(true)} className="rounded-xl border border-rose-100 p-2 text-gray-700 hover:bg-rose-50 lg:hidden"><Menu size={20}/></button>
+     <div><p className="text-xs font-semibold text-rose-600">LIKETOCASH / WORKSPACE</p><h1 className="text-lg font-black text-gray-900 sm:text-xl">{pageTitles[activeView]}</h1></div>
     </div>
-    <div className="mt-5"><div className="flex items-center justify-between"><h3 className="font-bold">Withdrawal requests</h3><span className="text-xs text-gray-500">{adminData.metrics.pendingRequests} pending</span></div>
-     <div className="mt-2 space-y-2">
-      {(adminData.withdrawals??[]).length===0?<p className="rounded-lg bg-gray-50 p-3 text-sm text-gray-500">No withdrawal requests yet.</p>:(adminData.withdrawals??[]).map((item:any)=><div key={item.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border p-3"><div><p className="font-semibold">{php(item.amount)}</p><p className="text-xs text-gray-500">{new Date(item.requestedAt).toLocaleString()}</p></div><span className="rounded-full bg-gray-100 px-3 py-1 text-xs font-bold">{item.status}</span></div>)}
+    <div className="flex items-center gap-2">
+     {session?<><span className="hidden max-w-[180px] truncate text-xs text-gray-500 sm:block">{session.user?.email}</span><button disabled={busy} onClick={()=>void signOut()} className="flex items-center gap-2 rounded-xl border border-rose-100 bg-white px-3 py-2 text-sm font-semibold text-gray-700 hover:bg-rose-50 disabled:opacity-50"><LogOut size={16}/><span className="hidden sm:inline">{busy?"Signing out…":"Sign out"}</span></button></>:<span className="text-xs text-gray-500">Guest mode</span>}
+    </div>
+   </header>
+   <main className="mx-auto w-full max-w-6xl px-4 py-6 sm:px-6 lg:px-8">
+    {activeView==="dashboard"&&<>
+     <div className="mb-6"><p className="text-sm text-gray-500">Welcome to your rewards workspace.</p><h2 className="mt-1 text-2xl font-black text-gray-900">Your earning overview</h2></div>
+     <div className="grid gap-4 md:grid-cols-2">
+      <section className="panel p-5 sm:p-6"><div className="flex items-center justify-between"><div><p className="text-xs font-bold tracking-wide text-rose-600">AVAILABLE BALANCE</p><h2 className="mt-2 text-3xl font-black text-gray-900">{php(Number(wallet?.available_balance??0))}</h2><p className="mt-1 text-sm text-gray-500">Lifetime earned: {php(Number(wallet?.lifetime_earned??0))}</p></div><div className="rounded-2xl bg-rose-50 p-3 text-rose-600"><Wallet size={28}/></div></div></section>
+      <section className="panel p-5 sm:p-6"><p className="text-xs font-bold tracking-wide text-rose-600">TAP ACTIVITY</p><div className="mt-2 flex items-end justify-between"><div><p className="text-3xl font-black text-gray-900">{acceptedTaps.toLocaleString()}</p><p className="text-sm text-gray-500">Verified taps this visit</p></div><div className="rounded-2xl bg-rose-50 p-3 text-rose-600"><MousePointerClick size={28}/></div></div><p className="mt-3 text-xs text-gray-500">{pendingTaps.toLocaleString()} pending · {localTaps.toLocaleString()} total taps this visit</p></section>
      </div>
-    </div>
-    <p className="mt-4 rounded-lg bg-amber-50 p-3 text-xs text-amber-800">Read-only admin preview. Withdrawal approvals and real payouts remain disabled until secure payout workflows and full testing are completed.</p>
-   </>:adminError?<p className="mt-4 rounded-lg bg-gray-50 p-3 text-sm text-gray-600">This account does not have admin dashboard access. {adminError}</p>:null}
-  </section>}
-\n  <section className="mt-7 grid gap-4 md:grid-cols-[1.3fr_.7fr]">
-   <div className="panel p-5 sm:p-7">
-    <div className="flex justify-between"><div><p className="text-sm font-bold text-rose-600">AVAILABLE BALANCE</p><h2 className="mt-1 text-3xl font-black">{php(Number(wallet?.available_balance??0))}</h2><p className="text-sm text-gray-500">Lifetime earned: {php(Number(wallet?.lifetime_earned??0))}</p></div><Wallet className="text-rose-500" size={34}/></div>
-    <div className="my-5 rounded-2xl bg-gradient-to-br from-rose-600 to-pink-500 p-6 text-center text-white">
-     <p className="font-semibold">TAP THE HEART</p>
-     <button aria-label="Tap heart" aria-describedby="tap-help" disabled={!session||!sessionReady} onPointerDown={event=>{event.preventDefault();heartTap();}} onClick={event=>{if(event.detail===0)heartTap();}} className="tap-button mx-auto my-4 flex h-36 w-36 items-center justify-center rounded-full border-8 border-white/30 bg-white/15 shadow-xl disabled:opacity-50"><Heart className="tap-heart" size={78} fill="white"/></button>
-     <span id="tap-help" className="sr-only">Tap or press Enter or Space to record a tap.</span>
-     <p className="text-2xl font-black">{acceptedTaps.toLocaleString()} <span className="text-base font-medium">verified taps</span></p>
-     <p className="mt-1 text-xs text-rose-100" aria-live="polite">{pendingTaps.toLocaleString()} pending · {localTaps.toLocaleString()} taps this visit</p>
-     <p className="mt-2 text-xs text-rose-100">{sessionReady?"Secure session active":session?"Starting secure session…":"Sign in to start tapping"}</p>
-    </div>
-    <div className="rounded-xl bg-amber-50 p-3 text-xs text-amber-800">₱0.0001 per valid server-accepted tap. No daily cap; anti-bot rate limits still apply.</div>
-   </div>
-
-   <aside className="space-y-4">
-    <div className="panel p-5"><div className="flex items-center gap-2 font-bold"><Users className="text-rose-500"/>Referral program</div><p className="mt-2 text-sm text-gray-600">Additional commissions: 70% Level 1 and 30% Level 2. Missing referral levels are assigned to the platform reserve.</p><p className="mt-3 rounded-lg bg-rose-50 p-3 text-xs text-gray-500">YOUR REFERRAL CODE<strong className="mt-1 block font-mono text-base text-gray-900">{refCode||"Sign in to view"}</strong></p></div>
-    <div className="panel p-5"><div className="flex items-center gap-2 font-bold"><Gift className="text-rose-500"/>Withdrawals</div><p className="mt-2 text-sm text-gray-600">Minimum ₱100. Admin review required before payout.</p><button disabled className="mt-3 w-full rounded-xl bg-gray-100 px-4 py-3 text-sm font-semibold text-gray-400">Not enabled yet</button></div>
-    <div className="panel p-5"><div className="flex items-center gap-2 font-bold"><ShieldCheck className="text-rose-500"/>Reward protection</div><p className="mt-2 text-sm text-gray-600">Tap batches are authenticated, session-bound, rate-checked, idempotent, and credited in one database transaction.</p></div>
-   </aside>
-  </section>
-
-  {!session&&<section className="panel mt-5 p-5">
-   <h3 className="font-bold">Create account or sign in</h3>
-   <div className="mt-3 grid gap-3 sm:grid-cols-2">
-    <input className="rounded-xl border px-3 py-3" type="email" placeholder="Email address" value={email} onChange={e=>setEmail(e.target.value)}/>
-    <input className="rounded-xl border px-3 py-3" type="password" placeholder="Password (8+ characters)" value={password} onChange={e=>setPassword(e.target.value)}/>
-   </div>
-   <input className="mt-3 w-full rounded-xl border px-3 py-3" placeholder="Referral code (optional)" value={signupReferral} onChange={e=>setSignupReferral(e.target.value.toUpperCase())}/>
-   <div className="mt-3 flex flex-wrap gap-2">
-    <button disabled={busy} onClick={()=>void authenticate("signup")} className="rounded-xl bg-rose-600 px-5 py-3 font-bold text-white">{busy?<Loader2 className="inline animate-spin" size={16}/>:null} Create account</button>
-    <button disabled={busy} onClick={()=>void authenticate("signin")} className="rounded-xl border px-5 py-3 font-bold"><LogIn className="mr-2 inline" size={16}/>Sign in</button>
-   </div>
-  </section>}
-
-  <p role="status" className="mt-4 rounded-xl border border-rose-100 bg-white p-3 text-sm text-gray-600">{notice}</p>
-  {!isSupabaseConfigured&&<p className="mt-3 text-center text-xs font-bold text-amber-700">Setup required: Supabase environment variables are not configured.</p>}
-  <footer className="py-8 text-center text-xs text-gray-400">LikeToCash · PHP rewards · Withdrawals remain disabled pending payout and full security testing.</footer>
- </main>;
+     <section className="panel mt-5 p-5 sm:p-7">
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-2"><div><p className="text-xs font-bold uppercase tracking-wide text-rose-600">Tap-to-earn game</p><h3 className="text-xl font-black text-gray-900">Tap the heart</h3></div><span className={`rounded-full px-3 py-1 text-xs font-bold ${sessionReady?"bg-emerald-50 text-emerald-700":"bg-amber-50 text-amber-700"}`}>{sessionReady?"Secure session active":session?"Starting secure session…":"Sign in required"}</span></div>
+      <div className="rounded-2xl bg-gradient-to-br from-rose-600 to-pink-500 p-6 text-center text-white sm:p-8">
+       <p className="font-semibold">EVERY VALID TAP COUNTS</p>
+       <button aria-label="Tap heart" aria-describedby="tap-help" disabled={!session||!sessionReady} onPointerDown={event=>{event.preventDefault();heartTap();}} onClick={event=>{if(event.detail===0)heartTap();}} className="tap-button mx-auto my-5 flex h-36 w-36 items-center justify-center rounded-full border-8 border-white/30 bg-white/15 shadow-xl disabled:opacity-50"><Heart className="tap-heart" size={78} fill="white"/></button>
+       <span id="tap-help" className="sr-only">Tap or press Enter or Space to record a tap.</span>
+       <p className="text-2xl font-black">{acceptedTaps.toLocaleString()} <span className="text-base font-medium">verified taps</span></p>
+       <p className="mt-1 text-xs text-rose-100">{pendingTaps.toLocaleString()} pending · {localTaps.toLocaleString()} taps this visit</p>
+       <p className="mt-2 text-xs text-rose-100">{sessionReady?"Your secure tap session is ready":session?"Please wait while your secure session starts":"Sign in to start tapping"}</p>
+      </div>
+      <div className="mt-4 rounded-xl bg-amber-50 p-3 text-xs text-amber-800">₱0.0001 per valid server-accepted tap. No daily cap; anti-bot rate limits still apply.</div>
+     </section>
+     {!session&&<section className="panel mt-5 p-5 sm:p-6"><h3 className="font-bold text-gray-900">Create account or sign in</h3><div className="mt-3 grid gap-3 sm:grid-cols-2"><input className="rounded-xl border border-rose-100 px-3 py-3" type="email" placeholder="Email address" value={email} onChange={e=>setEmail(e.target.value)}/><input className="rounded-xl border border-rose-100 px-3 py-3" type="password" placeholder="Password (8+ characters)" value={password} onChange={e=>setPassword(e.target.value)}/></div><input className="mt-3 w-full rounded-xl border border-rose-100 px-3 py-3" placeholder="Referral code (optional)" value={signupReferral} onChange={e=>setSignupReferral(e.target.value.toUpperCase())}/><div className="mt-3 flex flex-wrap gap-2"><button disabled={busy} onClick={()=>void authenticate("signup")} className="rounded-xl bg-rose-600 px-5 py-3 font-bold text-white disabled:opacity-50">{busy?<Loader2 className="inline animate-spin" size={16}/>:null} Create account</button><button disabled={busy} onClick={()=>void authenticate("signin")} className="rounded-xl border border-rose-200 px-5 py-3 font-bold text-gray-700"><LogIn className="mr-2 inline" size={16}/>Sign in</button></div></section>}
+    </>}
+    {activeView==="referrals"&&<section className="panel p-5 sm:p-7"><div className="flex items-center gap-3"><div className="rounded-xl bg-rose-50 p-3 text-rose-600"><Users size={24}/></div><div><h2 className="text-xl font-black text-gray-900">Referral program</h2><p className="text-sm text-gray-500">Invite friends and earn referral commissions.</p></div></div><div className="mt-6 grid gap-4 sm:grid-cols-2"><div className="rounded-2xl bg-rose-50 p-5"><p className="text-xs font-bold uppercase tracking-wide text-rose-600">Your referral code</p><p className="mt-2 break-all font-mono text-2xl font-black text-gray-900">{refCode||"Sign in to view"}</p><p className="mt-2 text-sm text-gray-600">Share your code with friends when they create an account.</p><button disabled={!refCode} onClick={()=>{void navigator.clipboard?.writeText(refCode).then(()=>setNotice("Referral code copied."));}} className="mt-4 rounded-xl bg-rose-600 px-4 py-2 text-sm font-bold text-white disabled:opacity-40">Copy referral code</button></div><div className="rounded-2xl border border-rose-100 p-5"><h3 className="font-bold text-gray-900">Commission structure</h3><div className="mt-4 flex justify-between border-b border-rose-100 pb-3"><span className="text-sm text-gray-600">Level 1 referral</span><strong className="text-rose-600">70%</strong></div><div className="flex justify-between py-3"><span className="text-sm text-gray-600">Level 2 referral</span><strong className="text-rose-600">30%</strong></div><p className="mt-2 text-xs leading-5 text-gray-500">Missing referral levels are assigned to the platform reserve.</p></div></div></section>}
+    {activeView==="withdrawals"&&<section className="panel p-5 sm:p-7"><div className="flex items-center gap-3"><div className="rounded-xl bg-rose-50 p-3 text-rose-600"><Wallet size={24}/></div><div><h2 className="text-xl font-black text-gray-900">Withdrawals</h2><p className="text-sm text-gray-500">Review your withdrawal eligibility and payout status.</p></div></div><div className="mt-6 rounded-2xl border border-amber-200 bg-amber-50 p-5"><p className="font-bold text-amber-900">Withdrawals are not enabled yet</p><p className="mt-2 text-sm leading-6 text-amber-800">The minimum withdrawal is ₱100. Withdrawal requests and real payouts remain disabled until the secure payout workflow and funding checks are completed.</p></div><div className="mt-5 rounded-xl bg-gray-50 p-4"><p className="text-sm text-gray-500">Current available balance</p><p className="mt-1 text-2xl font-black text-gray-900">{php(Number(wallet?.available_balance??0))}</p><button disabled className="mt-4 w-full rounded-xl bg-gray-200 px-4 py-3 text-sm font-semibold text-gray-500 sm:w-auto">Withdrawals coming soon</button></div></section>}
+    {activeView==="security"&&<section className="panel p-5 sm:p-7"><div className="flex items-center gap-3"><div className="rounded-xl bg-rose-50 p-3 text-rose-600"><ShieldCheck size={24}/></div><div><h2 className="text-xl font-black text-gray-900">Account & Security</h2><p className="text-sm text-gray-500">Your account and reward protection information.</p></div></div><div className="mt-6 divide-y divide-rose-100 rounded-2xl border border-rose-100"><div className="p-4"><p className="text-xs text-gray-500">Signed-in account</p><p className="mt-1 break-all font-semibold text-gray-900">{session?.user?.email??"Not signed in"}</p></div><div className="p-4"><p className="font-semibold text-gray-900">Verified tap processing</p><p className="mt-1 text-sm text-gray-600">Tap batches are authenticated, session-bound, rate-checked, idempotent, and credited in one database transaction.</p></div><div className="p-4"><p className="font-semibold text-gray-900">Session status</p><p className="mt-1 text-sm text-gray-600">{sessionReady?"Secure tap session active":session?"Secure tap session is starting":"No active signed-in session"}</p></div></div></section>}
+    {activeView==="admin"&&session&&adminData?.role==="admin"&&<section className="panel p-5 sm:p-7"><div className="flex flex-wrap items-center justify-between gap-3"><div><p className="text-xs font-bold uppercase tracking-wide text-rose-600">Administration</p><h2 className="text-2xl font-black text-gray-900">Admin dashboard</h2><p className="text-sm text-gray-500">Secure account overview and platform monitoring.</p></div><span className="rounded-full bg-emerald-50 px-3 py-1 text-xs font-bold text-emerald-700">ADMIN ACCESS</span></div>{adminData?.metrics?<><div className="mt-5 grid grid-cols-2 gap-3 md:grid-cols-3">{[["Total users",adminData.metrics.totalUsers],["Tap batches",adminData.metrics.tapBatches],["Lifetime earned",php(adminData.metrics.lifetimeEarned)],["Available wallet funds",php(adminData.metrics.availableBalance)],["Pending withdrawals",php(adminData.metrics.pendingWithdrawal)],["Platform reserve",php(adminData.metrics.platformReserve)]].map(([label,value])=><div key={String(label)} className="rounded-xl bg-rose-50 p-4"><p className="text-xs text-gray-500">{label}</p><p className="mt-1 break-words text-xl font-black text-gray-900">{value}</p></div>)}</div><div className="mt-6"><div className="flex items-center justify-between"><h3 className="font-bold text-gray-900">Withdrawal requests</h3><span className="text-xs text-gray-500">{adminData.metrics.pendingRequests} pending</span></div><div className="mt-2 space-y-2">{(adminData.withdrawals??[]).length===0?<p className="rounded-lg bg-gray-50 p-3 text-sm text-gray-500">No withdrawal requests yet.</p>:(adminData.withdrawals??[]).map((item:any)=><div key={item.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg border p-3"><div><p className="font-semibold">{php(item.amount)}</p><p className="text-xs text-gray-500">{new Date(item.requestedAt).toLocaleString()}</p></div><span className="rounded-full bg-gray-100 px-3 py-1 text-xs font-bold">{item.status}</span></div>)}</div></div><p className="mt-5 rounded-lg bg-amber-50 p-3 text-xs text-amber-800">Read-only admin preview. Withdrawal approvals and real payouts remain disabled until secure payout workflows and full testing are completed.</p></>:adminLoading?<p className="mt-5 text-sm text-gray-500">Loading admin metrics…</p>:<p className="mt-5 rounded-lg bg-gray-50 p-3 text-sm text-gray-600">{adminError||"Admin dashboard data is unavailable."}</p>}</section>}
+    <p role="status" className="mt-5 rounded-xl border border-rose-100 bg-white p-3 text-sm text-gray-600">{notice}</p>
+    {!isSupabaseConfigured&&<p className="mt-3 text-center text-xs font-bold text-amber-700">Setup required: Supabase environment variables are not configured.</p>}
+    <footer className="py-8 text-center text-xs text-gray-400">LikeToCash · PHP rewards · Withdrawals remain disabled pending payout and full security testing.</footer>
+   </main>
+  </div>
+ </div>;
 }
