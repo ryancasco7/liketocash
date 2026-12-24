@@ -44,6 +44,8 @@ Deno.serve(async (req: Request) => {
     p_taps: taps,
   });
   if (error) return json({ error: error.message }, 400);
-  const result = data as Record<string, unknown>;
-  return json(result, result.accepted === false ? 429 : 200);
+
+  // A rejected batch is a normal application result, not an HTTP failure:
+  // the browser must read reason=session_expired or tap_rate_exceeded and retry safely.
+  return json(data, 200);
 });
