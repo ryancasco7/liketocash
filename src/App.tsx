@@ -94,8 +94,9 @@ export default function App(){
   }
   const timer=window.setTimeout(()=>{
    try{
-    const queue=(window as any).adsbygoogle||(window as any).adsbygoogle=[];
-    queue.push({});
+    const adWindow=window as any;
+    if(!adWindow.adsbygoogle)adWindow.adsbygoogle=[];
+    adWindow.adsbygoogle.push({});
    }catch(error){console.warn("AdSense slot could not be initialized.",error);}
   },0);
   return()=>window.clearTimeout(timer);
