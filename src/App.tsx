@@ -67,6 +67,7 @@ export default function App(){
  const [gcashNumber,setGcashNumber]=useState("");
  const [withdrawalRows,setWithdrawalRows]=useState<any[]>([]);
  const [withdrawalBusy,setWithdrawalBusy]=useState(false);
+ const [adminWithdrawalFilter,setAdminWithdrawalFilter]=useState<"pending"|"approved"|"rejected"|"paid">("pending");
  const [adminPayoutReference,setAdminPayoutReference]=useState("");
  const [adminWithdrawalNote,setAdminWithdrawalNote]=useState("");
  const [popup,setPopup]=useState<{title:string;message:string;kind:"success"|"error"|"info"}|null>(null);
@@ -457,13 +458,13 @@ export default function App(){
   await Promise.all([refreshWallet(session.user.id),loadUserWithdrawals()]);
   setPopup({title:"Request submitted",message:"Your GCash withdrawal request was submitted successfully. The requested amount is now reserved while an administrator reviews it.",kind:"success"});
  }
- async function reviewWithdrawal(id:string,action:"approve"|"reject"|"paid"){
+ async function reviewWithdrawal(id:string,action:"approve"|"reject"|"paid"|"pending"){
   if(!supabase)return;
   if(action==="paid"&&!adminPayoutReference.trim()){showFeedback("Reference required","Enter the GCash transaction reference before marking this request as paid.","info");return;}
   setWithdrawalBusy(true);
   const {error}=await supabase.rpc("admin_review_withdrawal",{p_withdrawal_id:id,p_action:action,p_admin_note:adminWithdrawalNote||null,p_payout_reference:action==="paid"?adminPayoutReference.trim():null});
   if(error){showFeedback("Admin action failed",error.message,"error");setWithdrawalBusy(false);return;}
-  showFeedback(action==="paid"?"Withdrawal marked paid":"Withdrawal "+(action==="approve"?"approved":"rejected"),action==="paid"?"The request is marked as paid. Confirm that the GCash transfer was completed.":action==="approve"?"The withdrawal request was approved.":"The withdrawal was rejected and the held funds were returned.","success");
+  showFeedback(action==="paid"?"Withdrawal marked paid":action==="pending"?"Withdrawal moved to pending":"Withdrawal "+(action==="approve"?"approved":"rejected"),action==="paid"?"The request is marked as paid. Confirm that the GCash transfer was completed.":action==="approve"?"The withdrawal request was approved.":action==="reject"?"The withdrawal was rejected and the held funds were returned.":"The request is back in the pending queue for review.","success");
   setAdminPayoutReference("");setAdminWithdrawalNote("");
   const {data,error:reloadError}=await supabase.functions.invoke("admin-dashboard",{body:{}});
   if(!reloadError&&data?.role)setAdminData(data);
@@ -658,7 +659,36 @@ export default function App(){
  </div>
 
  <p className="rounded-lg bg-gray-50 p-3 text-xs text-gray-500">Analytics use verified, server-accepted tap counts and Philippine calendar dates. Pending or rejected taps are excluded.</p>
-</section>}<div className="mt-6"><div className="flex items-center justify-between"><h3 className="font-bold text-gray-900">GCash withdrawal management</h3><span className="text-xs text-gray-500">{adminData.metrics.pendingRequests} pending</span></div><div className="mt-3 space-y-3">{(adminData.withdrawals??[]).length===0?<p className="rounded-lg bg-gray-50 p-3 text-sm text-gray-500">No withdrawal requests yet.</p>:(adminData.withdrawals??[]).map((item:any)=><div key={item.id} className="rounded-xl border border-rose-100 p-4"><div className="flex flex-wrap items-center justify-between gap-2"><div><p className="font-bold">{php(item.amount)} · {item.payoutMethod}</p><p className="text-xs text-gray-500">{new Date(item.requestedAt).toLocaleString()} · User {item.userId}</p></div><span className="rounded-full bg-gray-100 px-3 py-1 text-xs font-bold uppercase">{item.status}</span></div><div className="mt-3 grid gap-2 rounded-lg bg-gray-50 p-3 text-sm"><p><strong>GCash name:</strong> {item.accountName}</p><p><strong>GCash number:</strong> <span className="font-mono">{item.gcashNumber||"Unavailable"}</span></p>{item.payoutReference&&<p><strong>Payment reference:</strong> {item.payoutReference}</p>}{item.adminNote&&<p><strong>Note:</strong> {item.adminNote}</p>}</div>{(item.status==="pending"||item.status==="approved")&&<div className="mt-3 flex flex-wrap gap-2">{item.status==="pending"&&<button disabled={withdrawalBusy} onClick={()=>void reviewWithdrawal(item.id,"approve")} className="rounded-lg bg-emerald-600 px-3 py-2 text-xs font-bold text-white disabled:opacity-50">Approve</button>}<button disabled={withdrawalBusy} onClick={()=>void reviewWithdrawal(item.id,"reject")} className="rounded-lg bg-rose-600 px-3 py-2 text-xs font-bold text-white disabled:opacity-50">Reject & return funds</button>{item.status==="approved"&&<><input value={adminPayoutReference} onChange={e=>setAdminPayoutReference(e.target.value)} placeholder="GCash transaction reference" className="min-w-[180px] flex-1 rounded-lg border px-3 py-2 text-xs"/><button disabled={withdrawalBusy||!adminPayoutReference.trim()} onClick={()=>void reviewWithdrawal(item.id,"paid")} className="rounded-lg bg-blue-600 px-3 py-2 text-xs font-bold text-white disabled:opacity-50">Mark paid</button></>}</div>}</div>)}</div></div><p className="mt-5 rounded-lg bg-amber-50 p-3 text-xs text-amber-800">Manual payouts only. Send the GCash transfer in your GCash app first; then mark the request paid and enter its transaction reference. Never mark a request paid before the transfer succeeds.</p></>:adminLoading?<p className="mt-5 text-sm text-gray-500">Loading admin metrics…</p>:<p className="mt-5 rounded-lg bg-gray-50 p-3 text-sm text-gray-600">{adminError||"Admin dashboard data is unavailable."}</p>}</section>}
+</section>}<div className="mt-6">
+ <div className="flex flex-wrap items-center justify-between gap-3">
+  <div><h3 className="font-bold text-gray-900">GCash withdrawal management</h3><p className="mt-1 text-xs text-gray-500">Review requests by status and manage each payout.</p></div>
+  <button disabled={adminLoading} onClick={()=>void (async()=>{setAdminLoading(true);const {data,error}=await supabase!.functions.invoke("admin-dashboard",{body:{}});if(!error&&data?.role)setAdminData(data);else if(error)showFeedback("Refresh failed",error.message,"error");setAdminLoading(false);})()} className="rounded-lg border border-gray-200 bg-white px-3 py-2 text-xs font-bold text-gray-700">Refresh</button>
+ </div>
+ <div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-4">
+  {(["pending","approved","rejected","paid"] as const).map(status=>{const count=(adminData.withdrawals??[]).filter((w:any)=>w.status===status).length;return <button key={status} onClick={()=>setAdminWithdrawalFilter(status)} className={`rounded-xl border px-3 py-3 text-left transition ${adminWithdrawalFilter===status?"border-rose-300 bg-rose-50 ring-2 ring-rose-100":"border-gray-200 bg-white hover:bg-gray-50"}`}><span className="block text-xs font-bold uppercase tracking-wide text-gray-500">{status}</span><strong className="mt-1 block text-2xl text-gray-900">{count}</strong></button>;})}
+ </div>
+ <div className="mt-4 overflow-hidden rounded-xl border border-gray-200 bg-white"><div className="overflow-x-auto">
+  <table className="w-full min-w-[1040px] border-collapse text-left text-sm">
+   <thead className="bg-gray-50 text-[11px] uppercase tracking-wide text-gray-500"><tr><th className="px-4 py-3">UserID</th><th className="px-4 py-3">Account name</th><th className="px-4 py-3">Account Number</th><th className="px-4 py-3 text-right">Amount</th><th className="px-4 py-3">Requested</th><th className="px-4 py-3">Actions</th></tr></thead>
+   <tbody className="divide-y divide-gray-100">
+    {(adminData.withdrawals??[]).filter((item:any)=>item.status===adminWithdrawalFilter).length===0?<tr><td colSpan={6} className="px-4 py-10 text-center text-sm text-gray-500">No {adminWithdrawalFilter} withdrawal requests.</td></tr>:(adminData.withdrawals??[]).filter((item:any)=>item.status===adminWithdrawalFilter).map((item:any)=><tr key={item.id} className="align-top hover:bg-gray-50/70">
+     <td className="px-4 py-4"><span className="block max-w-[180px] truncate font-mono text-xs text-gray-600" title={item.userId}>{item.userId}</span><span className="mt-1 block text-[10px] text-gray-400">ID: {item.id.slice(0,8)}</span></td>
+     <td className="px-4 py-4"><span className="font-semibold text-gray-900">{item.accountName||"—"}</span><span className="mt-1 block text-xs text-gray-400">{item.payoutMethod||"GCash"}</span></td>
+     <td className="px-4 py-4 font-mono text-sm text-gray-700">{item.gcashNumber||"Unavailable"}</td>
+     <td className="px-4 py-4 text-right font-black text-gray-900">{php(item.amount)}</td>
+     <td className="px-4 py-4 text-xs text-gray-500">{new Date(item.requestedAt).toLocaleString("en-PH")}</td>
+     <td className="px-4 py-4"><div className="flex max-w-[420px] flex-wrap gap-2">
+      <button onClick={()=>{const detail="UserID: "+item.userId+"\nAccount name: "+(item.accountName||"—")+"\nGCash number: "+(item.gcashNumber||"Unavailable")+"\nAmount: "+php(item.amount)+"\nStatus: "+item.status;setPopup({title:"Verify withdrawal details",message:detail,kind:"info"});}} className="rounded-lg border border-sky-200 bg-sky-50 px-3 py-2 text-xs font-bold text-sky-700">Verify</button>
+      {item.status==="pending"&&<button disabled={withdrawalBusy} onClick={()=>void reviewWithdrawal(item.id,"approve")} className="rounded-lg bg-emerald-600 px-3 py-2 text-xs font-bold text-white disabled:opacity-50">Approved</button>}
+      {(item.status==="pending"||item.status==="approved")&&<button disabled={withdrawalBusy} onClick={()=>void reviewWithdrawal(item.id,"reject")} className="rounded-lg bg-rose-600 px-3 py-2 text-xs font-bold text-white disabled:opacity-50">Reject</button>}
+      {(item.status==="approved"||item.status==="rejected")&&<button disabled={withdrawalBusy} onClick={()=>void reviewWithdrawal(item.id,"pending")} className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs font-bold text-amber-800 disabled:opacity-50">Mark as pending</button>}
+      {item.status==="approved"&&<><input aria-label="GCash transaction reference" value={adminPayoutReference} onChange={e=>setAdminPayoutReference(e.target.value)} placeholder="GCash reference" className="w-36 rounded-lg border px-2 py-2 text-xs"/><button disabled={withdrawalBusy||!adminPayoutReference.trim()} onClick={()=>void reviewWithdrawal(item.id,"paid")} className="rounded-lg bg-blue-600 px-3 py-2 text-xs font-bold text-white disabled:opacity-50">Mark paid</button></>}
+     </div></td>
+    </tr>)}
+   </tbody>
+  </table>
+ </div><div className="border-t border-gray-100 px-4 py-3 text-xs text-gray-500">Showing {(adminData.withdrawals??[]).filter((item:any)=>item.status===adminWithdrawalFilter).length} {adminWithdrawalFilter} request(s). Scroll horizontally to see all columns.</div></div>
+</div><p className="mt-5 rounded-lg bg-amber-50 p-3 text-xs text-amber-800">Manual payouts only. Send the GCash transfer in your GCash app first; then mark the request paid and enter its transaction reference. Never mark a request paid before the transfer succeeds.</p></>:adminLoading?<p className="mt-5 text-sm text-gray-500">Loading admin metrics…</p>:<p className="mt-5 rounded-lg bg-gray-50 p-3 text-sm text-gray-600">{adminError||"Admin dashboard data is unavailable."}</p>}</section>}
     <nav className="ltc-mobile-nav lg:hidden" aria-label="Quick navigation">
      {navItems.filter(item=>["dashboard","referrals","withdrawals","notifications"].includes(item.id)).map(item=>{const Icon=item.icon;return <button key={item.id} onClick={()=>navigate(item.id)} aria-current={activeView===item.id?"page":undefined} className={activeView===item.id?"is-active":""}><Icon size={19}/><span>{item.id==="notifications"?"Alerts":item.label}</span></button>;})}
     </nav>
