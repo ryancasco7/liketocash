@@ -177,15 +177,33 @@ export default function App(){
   setBusy(true);
   try{
    const {error}=await supabase.auth.signOut({scope:"local"});
-   if(error){setNotice("Sign out failed: "+error.message);return;}
+   const sessionAlreadyMissing=!!error&&(
+    error.name==="AuthSessionMissingError"||
+    /auth session missing|session missing/i.test(error.message)
+   );
+   if(error&&!sessionAlreadyMissing){
+    setNotice("Sign out failed: "+error.message);
+    return;
+   }
+   // A missing session means there is nothing left to revoke. Clear app state anyway.
    setSession(null);
    setWallet(null);
    setRefCode("");
    setAdminData(null);
    setAdminError("");
-   setNotice("Signed out successfully. You can safely refresh this page.");
+   setNotice("Signed out on this device. You can safely refresh this page.");
   }catch(error){
-   setNotice("Sign out failed: "+(error instanceof Error?error.message:"Please check your connection and try again."));
+   const message=error instanceof Error?error.message:"";
+   if(/auth session missing|session missing/i.test(message)){
+    setSession(null);
+    setWallet(null);
+    setRefCode("");
+    setAdminData(null);
+    setAdminError("");
+    setNotice("Signed out on this device. You can safely refresh this page.");
+   }else{
+    setNotice("Sign out failed: "+(message||"Please check your connection and try again."));
+   }
   }finally{
    setBusy(false);
   }
