@@ -2,7 +2,7 @@ import {useEffect,useRef,useState} from "react";
 import {Heart,Wallet,Users,ShieldCheck,LogIn,LogOut,Loader2,Home,MousePointerClick,Menu,X,LayoutDashboard,Gift,Newspaper} from "lucide-react";
 import {isSupabaseConfigured,supabase} from "./lib/supabase";
 
-type WalletData={available_balance:number;lifetime_earned:number};
+type WalletData={available_balance:number;lifetime_earned:number;pending_withdrawal:number};
 type RetryBatch={key:string;count:number};
 const php=(v:number)=>new Intl.NumberFormat("en-PH",{style:"currency",currency:"PHP",minimumFractionDigits:2,maximumFractionDigits:4}).format(v);
 
