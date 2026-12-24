@@ -1,18 +1,196 @@
-import {useEffect,useState} from "react";
-import {Heart,Wallet,Users,ShieldCheck,LogIn,LogOut,Gift} from "lucide-react";
+import {useEffect,useRef,useState} from "react";
+import {Heart,Wallet,Users,ShieldCheck,LogIn,LogOut,Gift,Loader2} from "lucide-react";
 import {isSupabaseConfigured,supabase} from "./lib/supabase";
+
 type WalletData={available_balance:number;lifetime_earned:number};
+type RetryBatch={key:string;count:number};
 const php=(v:number)=>new Intl.NumberFormat("en-PH",{style:"currency",currency:"PHP",minimumFractionDigits:2,maximumFractionDigits:4}).format(v);
+
 export default function App(){
- const [email,setEmail]=useState("");const [password,setPassword]=useState("");const [session,setSession]=useState<any>(null);const [wallet,setWallet]=useState<WalletData|null>(null);const [refCode,setRefCode]=useState("");const [notice,setNotice]=useState("Connect Supabase to activate accounts and server-confirmed rewards.");const [busy,setBusy]=useState(false);const [localTaps,setLocalTaps]=useState(0);
- async function refresh(id:string){if(!supabase)return;const [{data:w},{data:p}]=await Promise.all([supabase.from("wallets").select("available_balance,lifetime_earned").eq("user_id",id).maybeSingle(),supabase.from("profiles").select("referral_code").eq("id",id).maybeSingle()]);setWallet(w as WalletData|null);setRefCode(p?.referral_code??"");}
- useEffect(()=>{if(!supabase)return;supabase.auth.getSession().then(({data})=>{setSession(data.session);if(data.session?.user)void refresh(data.session.user.id)});const {data:{subscription}}=supabase.auth.onAuthStateChange((_e,s)=>{setSession(s);if(s?.user)window.setTimeout(()=>void refresh(s.user.id),0);else{setWallet(null);setRefCode("")}});return()=>subscription.unsubscribe()},[]);
- async function authenticate(mode:"signup"|"signin"){if(!supabase){setNotice("Set VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY in hosting settings.");return}setBusy(true);const result=mode==="signup"?await supabase.auth.signUp({email,password}):await supabase.auth.signInWithPassword({email,password});setBusy(false);setNotice(result.error?.message??(mode==="signup"?"Account created. Check email confirmation if enabled.":"Signed in."))}
- async function signOut(){await supabase?.auth.signOut();setNotice("Signed out.")}
- function heartTap(){setLocalTaps(n=>n+1);setNotice(session?"Tap counter is visual only. Reward credit is disabled until server-side anti-bot validation is deployed.":"Sign in first. Guest taps are never credited.");}
- return <main className="mx-auto max-w-5xl px-4 py-6 sm:px-6"><header className="flex items-center justify-between"><div className="flex items-center gap-3"><div className="rounded-2xl bg-rose-600 p-3 text-white"><Heart fill="currentColor"/></div><div><h1 className="text-2xl font-black">LikeToCash</h1><p className="text-xs text-rose-600">Every tap counts.</p></div></div>{session?<button onClick={()=>void signOut()} className="flex items-center gap-2 rounded-xl border bg-white px-3 py-2 text-sm"><LogOut size={16}/>Sign out</button>:<span className="text-sm text-gray-500">Heart Tap Rewards</span>}</header>
- <section className="mt-7 grid gap-4 md:grid-cols-[1.3fr_.7fr]"><div className="panel p-5 sm:p-7"><div className="flex justify-between"><div><p className="text-sm font-bold text-rose-600">AVAILABLE BALANCE</p><h2 className="mt-1 text-3xl font-black">{php(Number(wallet?.available_balance??0))}</h2><p className="text-sm text-gray-500">Lifetime earned: {php(Number(wallet?.lifetime_earned??0))}</p></div><Wallet className="text-rose-500" size={34}/></div><div className="my-5 rounded-2xl bg-gradient-to-br from-rose-600 to-pink-500 p-6 text-center text-white"><p className="font-semibold">TAP THE HEART</p><button aria-label="Tap heart" onClick={heartTap} className="mx-auto my-4 flex h-36 w-36 items-center justify-center rounded-full border-8 border-white/30 bg-white/15 shadow-xl transition active:scale-95"><Heart size={78} fill="white"/></button><p className="text-2xl font-black">{localTaps.toLocaleString()} <span className="text-base font-medium">visual taps</span></p><p className="mt-1 text-xs text-rose-100">Not earnings until verified by the server.</p></div><div className="rounded-xl bg-amber-50 p-3 text-xs text-amber-800">₱0.0001 per valid tap. No daily cap; anti-bot rate limits still apply.</div></div>
- <aside className="space-y-4"><div className="panel p-5"><div className="flex items-center gap-2 font-bold"><Users className="text-rose-500"/>Referral program</div><p className="mt-2 text-sm text-gray-600">Additional commissions: 70% Level 1 and 30% Level 2.</p><p className="mt-3 rounded-lg bg-rose-50 p-3 text-xs text-gray-500">YOUR REFERRAL CODE<strong className="mt-1 block font-mono text-base text-gray-900">{refCode||"Sign in to view"}</strong></p></div><div className="panel p-5"><div className="flex items-center gap-2 font-bold"><Gift className="text-rose-500"/>Withdrawals</div><p className="mt-2 text-sm text-gray-600">Minimum ₱100. Admin review required before payout.</p><button disabled className="mt-3 w-full rounded-xl bg-gray-100 px-4 py-3 text-sm font-semibold text-gray-400">Not enabled yet</button></div><div className="panel p-5"><div className="flex items-center gap-2 font-bold"><ShieldCheck className="text-rose-500"/>Reward protection</div><p className="mt-2 text-sm text-gray-600">The browser cannot edit wallet balances. Rewards require trusted server validation.</p></div></aside></section>
- {!session&&<section className="panel mt-5 p-5"><h3 className="font-bold">Create account or sign in</h3><div className="mt-3 grid gap-3 sm:grid-cols-2"><input className="rounded-xl border px-3 py-3" type="email" placeholder="Email address" value={email} onChange={e=>setEmail(e.target.value)}/><input className="rounded-xl border px-3 py-3" type="password" placeholder="Password (8+ characters)" value={password} onChange={e=>setPassword(e.target.value)}/></div><div className="mt-3 flex flex-wrap gap-2"><button disabled={busy} onClick={()=>void authenticate("signup")} className="rounded-xl bg-rose-600 px-5 py-3 font-bold text-white">Create account</button><button disabled={busy} onClick={()=>void authenticate("signin")} className="rounded-xl border px-5 py-3 font-bold"><LogIn className="mr-2 inline" size={16}/>Sign in</button></div></section>}
- <p role="status" className="mt-4 rounded-xl border border-rose-100 bg-white p-3 text-sm text-gray-600">{notice}</p>{!isSupabaseConfigured&&<p className="mt-3 text-center text-xs font-bold text-amber-700">Setup required: Supabase environment variables are not configured.</p>}<footer className="py-8 text-center text-xs text-gray-400">LikeToCash · PHP rewards · Payouts are not enabled in this initial build.</footer></main>
+ const [email,setEmail]=useState("");
+ const [password,setPassword]=useState("");
+ const [signupReferral,setSignupReferral]=useState("");
+ const [session,setSession]=useState<any>(null);
+ const [wallet,setWallet]=useState<WalletData|null>(null);
+ const [refCode,setRefCode]=useState("");
+ const [notice,setNotice]=useState("Connect Supabase to activate accounts and server-confirmed rewards.");
+ const [busy,setBusy]=useState(false);
+ const [localTaps,setLocalTaps]=useState(0);
+ const [pendingTaps,setPendingTaps]=useState(0);
+ const [acceptedTaps,setAcceptedTaps]=useState(0);
+ const [sessionReady,setSessionReady]=useState(false);
+ const pendingRef=useRef(0);
+ const tapSessionRef=useRef("");
+ const lastBatchAtRef=useRef(0);
+ const retryRef=useRef<RetryBatch|null>(null);
+ const flushBusyRef=useRef(false);
+
+ async function refresh(id:string){
+  if(!supabase)return;
+  const [{data:w},{data:p}]=await Promise.all([
+   supabase.from("wallets").select("available_balance,lifetime_earned").eq("user_id",id).maybeSingle(),
+   supabase.from("profiles").select("referral_code").eq("id",id).maybeSingle()
+  ]);
+  setWallet(w as WalletData|null);
+  setRefCode(p?.referral_code??"");
+ }
+
+ useEffect(()=>{
+  if(!supabase)return;
+  supabase.auth.getSession().then(({data})=>{
+   setSession(data.session);
+   if(data.session?.user)void refresh(data.session.user.id);
+  });
+  const {data:{subscription}}=supabase.auth.onAuthStateChange((_event,next)=>{
+   setSession(next);
+   if(next?.user)window.setTimeout(()=>void refresh(next.user.id),0);
+   else{setWallet(null);setRefCode("");}
+  });
+  return()=>subscription.unsubscribe();
+ },[]);
+
+ useEffect(()=>{
+  const userId=session?.user?.id;
+  if(!supabase||!userId){
+   tapSessionRef.current="";
+   pendingRef.current=0;
+   retryRef.current=null;
+   setPendingTaps(0);
+   setSessionReady(false);
+   return;
+  }
+  let cancelled=false;
+  let timer:number|undefined;
+  async function begin(){
+   setSessionReady(false);
+   const {data,error}=await supabase!.functions.invoke("start-tap-session",{body:{}});
+   if(cancelled)return;
+   if(error||!data?.session_id){
+    setNotice(error?.message??"Could not start a secure tap session. Please retry.");
+    return;
+   }
+   tapSessionRef.current=data.session_id;
+   lastBatchAtRef.current=Date.now();
+   setSessionReady(true);
+   setNotice("Secure tap session active. Your accepted taps are credited by the server.");
+   timer=window.setInterval(()=>void flush(),1000);
+  }
+  async function flush(){
+   if(cancelled||flushBusyRef.current||!tapSessionRef.current||pendingRef.current<1)return;
+   let batch=retryRef.current;
+   if(!batch){
+    // Keep a safety margin for network and clock differences. Server independently validates cadence.
+    const eligible=Math.min(100,Math.floor((Date.now()-lastBatchAtRef.current)/120));
+    const count=Math.min(pendingRef.current,eligible);
+    if(count<1)return;
+    batch={key:crypto.randomUUID(),count};
+    retryRef.current=batch;
+   }
+   flushBusyRef.current=true;
+   try{
+    const {data,error}=await supabase!.functions.invoke("record-taps",{body:{
+     session_id:tapSessionRef.current,idempotency_key:batch.key,taps:batch.count
+    }});
+    if(error){
+     setNotice("Tap batch not confirmed yet. Retrying safely; your balance has not been assumed.");
+     return;
+    }
+    if(data?.accepted===true){
+     pendingRef.current=Math.max(0,pendingRef.current-batch.count);
+     setPendingTaps(pendingRef.current);
+     setAcceptedTaps(n=>n+Number(data.accepted_taps??batch!.count));
+     retryRef.current=null;
+     lastBatchAtRef.current=Date.now();
+     setNotice("Server confirmed "+Number(data.accepted_taps??batch.count)+" taps. Your wallet is updated.");
+     await refresh(userId);
+    }else if(data?.reason==="session_expired"){
+     const restarted=await supabase!.functions.invoke("start-tap-session",{body:{}});
+     if(!restarted.error&&restarted.data?.session_id){
+      tapSessionRef.current=restarted.data.session_id;
+      lastBatchAtRef.current=Date.now();
+      retryRef.current=null;
+      setNotice("Tap session renewed. Pending taps will be submitted for verification.");
+     }else{
+      setNotice("Tap session expired. Please refresh the page and sign in again.");
+     }
+    }else{
+     // A rate-limit rejection is not credited. Keep the pending batch and retry after more elapsed time.
+     setNotice(data?.reason==="tap_rate_exceeded"?"Taps are arriving too quickly. Waiting before the next verified batch.":"Tap batch was not accepted: "+String(data?.reason??"unknown reason"));
+    }
+   }finally{
+    flushBusyRef.current=false;
+   }
+  }
+  void begin();
+  return()=>{
+   cancelled=true;
+   if(timer!==undefined)window.clearInterval(timer);
+   tapSessionRef.current="";
+   retryRef.current=null;
+   flushBusyRef.current=false;
+  };
+ },[session?.user?.id]);
+
+ async function authenticate(mode:"signup"|"signin"){
+  if(!supabase){setNotice("Set VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY in hosting settings.");return;}
+  if(!email||!password){setNotice("Enter your email and password first.");return;}
+  setBusy(true);
+  const result=mode==="signup"
+   ?await supabase.auth.signUp({email,password,options:{data:{referral_code:signupReferral.trim().toUpperCase()||null}}})
+   :await supabase.auth.signInWithPassword({email,password});
+  setBusy(false);
+  setNotice(result.error?.message??(mode==="signup"?"Account created. Check your email if confirmation is enabled.":"Signed in."));
+ }
+ async function signOut(){await supabase?.auth.signOut();setNotice("Signed out.");}
+ function heartTap(){
+  if(!session?.user){setNotice("Sign in first. Guest taps are never credited.");return;}
+  if(!sessionReady){setNotice("Your secure tap session is starting. Please wait a moment.");return;}
+  pendingRef.current+=1;
+  setPendingTaps(pendingRef.current);
+  setLocalTaps(n=>n+1);
+ }
+
+ return <main className="mx-auto max-w-5xl px-4 py-6 sm:px-6">
+  <header className="flex items-center justify-between">
+   <div className="flex items-center gap-3"><div className="rounded-2xl bg-rose-600 p-3 text-white"><Heart fill="currentColor"/></div><div><h1 className="text-2xl font-black">LikeToCash</h1><p className="text-xs text-rose-600">Every tap counts.</p></div></div>
+   {session?<button onClick={()=>void signOut()} className="flex items-center gap-2 rounded-xl border bg-white px-3 py-2 text-sm"><LogOut size={16}/>Sign out</button>:<span className="text-sm text-gray-500">Heart Tap Rewards</span>}
+  </header>
+
+  <section className="mt-7 grid gap-4 md:grid-cols-[1.3fr_.7fr]">
+   <div className="panel p-5 sm:p-7">
+    <div className="flex justify-between"><div><p className="text-sm font-bold text-rose-600">AVAILABLE BALANCE</p><h2 className="mt-1 text-3xl font-black">{php(Number(wallet?.available_balance??0))}</h2><p className="text-sm text-gray-500">Lifetime earned: {php(Number(wallet?.lifetime_earned??0))}</p></div><Wallet className="text-rose-500" size={34}/></div>
+    <div className="my-5 rounded-2xl bg-gradient-to-br from-rose-600 to-pink-500 p-6 text-center text-white">
+     <p className="font-semibold">TAP THE HEART</p>
+     <button aria-label="Tap heart" disabled={!session||!sessionReady} onClick={heartTap} className="mx-auto my-4 flex h-36 w-36 items-center justify-center rounded-full border-8 border-white/30 bg-white/15 shadow-xl transition active:scale-95 disabled:opacity-50"><Heart size={78} fill="white"/></button>
+     <p className="text-2xl font-black">{acceptedTaps.toLocaleString()} <span className="text-base font-medium">verified taps</span></p>
+     <p className="mt-1 text-xs text-rose-100">{pendingTaps.toLocaleString()} pending · {localTaps.toLocaleString()} taps this visit</p>
+     <p className="mt-2 text-xs text-rose-100">{sessionReady?"Secure session active":session?"Starting secure session…":"Sign in to start tapping"}</p>
+    </div>
+    <div className="rounded-xl bg-amber-50 p-3 text-xs text-amber-800">₱0.0001 per valid server-accepted tap. No daily cap; anti-bot rate limits still apply.</div>
+   </div>
+
+   <aside className="space-y-4">
+    <div className="panel p-5"><div className="flex items-center gap-2 font-bold"><Users className="text-rose-500"/>Referral program</div><p className="mt-2 text-sm text-gray-600">Additional commissions: 70% Level 1 and 30% Level 2. Missing referral levels are assigned to the platform reserve.</p><p className="mt-3 rounded-lg bg-rose-50 p-3 text-xs text-gray-500">YOUR REFERRAL CODE<strong className="mt-1 block font-mono text-base text-gray-900">{refCode||"Sign in to view"}</strong></p></div>
+    <div className="panel p-5"><div className="flex items-center gap-2 font-bold"><Gift className="text-rose-500"/>Withdrawals</div><p className="mt-2 text-sm text-gray-600">Minimum ₱100. Admin review required before payout.</p><button disabled className="mt-3 w-full rounded-xl bg-gray-100 px-4 py-3 text-sm font-semibold text-gray-400">Not enabled yet</button></div>
+    <div className="panel p-5"><div className="flex items-center gap-2 font-bold"><ShieldCheck className="text-rose-500"/>Reward protection</div><p className="mt-2 text-sm text-gray-600">Tap batches are authenticated, session-bound, rate-checked, idempotent, and credited in one database transaction.</p></div>
+   </aside>
+  </section>
+
+  {!session&&<section className="panel mt-5 p-5">
+   <h3 className="font-bold">Create account or sign in</h3>
+   <div className="mt-3 grid gap-3 sm:grid-cols-2">
+    <input className="rounded-xl border px-3 py-3" type="email" placeholder="Email address" value={email} onChange={e=>setEmail(e.target.value)}/>
+    <input className="rounded-xl border px-3 py-3" type="password" placeholder="Password (8+ characters)" value={password} onChange={e=>setPassword(e.target.value)}/>
+   </div>
+   <input className="mt-3 w-full rounded-xl border px-3 py-3" placeholder="Referral code (optional)" value={signupReferral} onChange={e=>setSignupReferral(e.target.value.toUpperCase())}/>
+   <div className="mt-3 flex flex-wrap gap-2">
+    <button disabled={busy} onClick={()=>void authenticate("signup")} className="rounded-xl bg-rose-600 px-5 py-3 font-bold text-white">{busy?<Loader2 className="inline animate-spin" size={16}/>:null} Create account</button>
+    <button disabled={busy} onClick={()=>void authenticate("signin")} className="rounded-xl border px-5 py-3 font-bold"><LogIn className="mr-2 inline" size={16}/>Sign in</button>
+   </div>
+  </section>}
+
+  <p role="status" className="mt-4 rounded-xl border border-rose-100 bg-white p-3 text-sm text-gray-600">{notice}</p>
+  {!isSupabaseConfigured&&<p className="mt-3 text-center text-xs font-bold text-amber-700">Setup required: Supabase environment variables are not configured.</p>}
+  <footer className="py-8 text-center text-xs text-gray-400">LikeToCash · PHP rewards · Withdrawals remain disabled pending payout and full security testing.</footer>
+ </main>;
 }
