@@ -41,15 +41,21 @@ export default function App(){
  const lastBatchAtRef=useRef(0);
  const retryRef=useRef<RetryBatch|null>(null);
  const flushBusyRef=useRef(false);
+ const lastWalletSyncAtRef=useRef(0);
 
- async function refresh(id:string){
+ async function refreshWallet(id:string){
   if(!supabase)return;
-  const [{data:w},{data:p}]=await Promise.all([
-   supabase.from("wallets").select("available_balance,lifetime_earned,pending_withdrawal").eq("user_id",id).maybeSingle(),
-   supabase.from("profiles").select("referral_code").eq("id",id).maybeSingle()
-  ]);
-  setWallet(w as WalletData|null);
-  setRefCode(p?.referral_code??"");
+  const {data,error}=await supabase.from("wallets").select("available_balance,lifetime_earned,pending_withdrawal").eq("user_id",id).maybeSingle();
+  if(!error)setWallet(data as WalletData|null);
+  lastWalletSyncAtRef.current=Date.now();
+ }
+ async function refreshProfile(id:string){
+  if(!supabase)return;
+  const {data}=await supabase.from("profiles").select("referral_code").eq("id",id).maybeSingle();
+  setRefCode(data?.referral_code??"");
+ }
+ async function refresh(id:string){
+  await Promise.all([refreshWallet(id),refreshProfile(id)]);
  }
 
  useEffect(()=>{
@@ -88,7 +94,7 @@ export default function App(){
    }else{
     setDailyBonusMessage("Daily login bonus status is being checked.");
    }
-   await refresh(userId);
+   await refreshWallet(userId);
   })();
   return()=>{cancelled=true;};
  },[session?.user?.id]);
@@ -166,7 +172,8 @@ export default function App(){
    lastBatchAtRef.current=Date.now();
    setSessionReady(true);
    setNotice("Secure tap session active. Your accepted taps are credited by the server.");
-   timer=window.setInterval(()=>void flush(),1000);
+   // Batch for five seconds to reduce Edge Function and database request volume.
+   timer=window.setInterval(()=>void flush(),5000);
   }
   async function flush(){
    if(cancelled||flushBusyRef.current||!tapSessionRef.current||pendingRef.current<1)return;
@@ -194,8 +201,17 @@ export default function App(){
      setAcceptedTaps(n=>n+Number(data.accepted_taps??batch!.count));
      retryRef.current=null;
      lastBatchAtRef.current=Date.now();
+     const playerReward=Number(data.player_reward??0);
+     if(!data.duplicate&&Number.isFinite(playerReward)&&playerReward>=0){
+      setWallet(current=>current?{
+       ...current,
+       available_balance:Number(current.available_balance??0)+playerReward,
+       lifetime_earned:Number(current.lifetime_earned??0)+playerReward
+      }:current);
+     }
+     // Reconcile authoritative wallet data at most once per minute, or immediately on an idempotent retry.
+     if(data.duplicate||Date.now()-lastWalletSyncAtRef.current>=60000)await refreshWallet(userId);
      setNotice("Server confirmed "+Number(data.accepted_taps??batch.count)+" taps. Your wallet is updated.");
-     await refresh(userId);
     }else if(data?.reason==="session_expired"){
      const restarted=await supabase!.functions.invoke("start-tap-session",{body:{}});
      if(!restarted.error&&restarted.data?.session_id){
@@ -284,7 +300,7 @@ export default function App(){
   if(error){setNotice("Withdrawal request failed: "+error.message);return;}
   setNotice("GCash withdrawal request submitted. Your funds are reserved pending admin review.");
   setGcashName("");setGcashNumber("");setWithdrawalAmount("100");
-  await Promise.all([refresh(session.user.id),loadUserWithdrawals()]);
+  await Promise.all([refreshWallet(session.user.id),loadUserWithdrawals()]);
  }
  async function reviewWithdrawal(id:string,action:"approve"|"reject"|"paid"){
   if(!supabase)return;
@@ -297,7 +313,7 @@ export default function App(){
   const {data,error:reloadError}=await supabase.functions.invoke("admin-dashboard",{body:{}});
   if(!reloadError&&data?.role)setAdminData(data);
   setWithdrawalBusy(false);
-  await refresh(session?.user?.id);
+  if(session?.user?.id)await refreshWallet(session.user.id);
  }
  function heartTap(){
   if(!session?.user){setNotice("Sign in first. Guest taps are never credited.");return;}
