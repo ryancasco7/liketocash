@@ -33,7 +33,7 @@ Deno.serve(async (req) => {
     admin.from("wallets").select("lifetime_earned, available_balance, pending_withdrawal"),
     admin.from("platform_reserve").select("balance").eq("id", 1).maybeSingle(),
     admin.from("transactions").select("amount, transaction_type, status, created_at").order("created_at", { ascending: false }).limit(10),
-    admin.rpc("admin_tap_analytics"),
+    userClient.rpc("admin_tap_analytics"),
   ]);
 
   const firstError = [users.error, taps.error, withdrawals.error, wallets.error, reserve.error, recent.error, tapAnalytics.error].find(Boolean);
