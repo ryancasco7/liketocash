@@ -55,7 +55,6 @@ export default function App(){
 
  const [dailyTapCount,setDailyTapCount]=useState(0);
  const [sessionReady,setSessionReady]=useState(false);
- const [dailyBonusMessage,setDailyBonusMessage]=useState("Sign in to receive your daily ₱0.50 bonus.");
  const [withdrawalAmount,setWithdrawalAmount]=useState("100");
  const [gcashName,setGcashName]=useState("");
  const [gcashNumber,setGcashNumber]=useState("");
@@ -169,15 +168,12 @@ export default function App(){
   (async()=>{
    const {data,error}=await supabase!.rpc("claim_daily_login_reward");
    if(cancelled)return;
-   if(error){setDailyBonusMessage("Daily bonus could not be confirmed. Please refresh later.");return;}
-   if(data?.claimed){
-    setDailyBonusMessage("Daily login bonus received: +₱0.50. Come back tomorrow for another bonus.");
-    showFeedback("Daily reward claimed","Your ₱0.50 daily login bonus has been added to your wallet.","success");
-   }else if(data?.already_claimed){
-    setDailyBonusMessage("Today's ₱0.50 daily login bonus has already been claimed. Come back tomorrow.");
-   }else{
-    setDailyBonusMessage("Daily login bonus status is being checked.");
+   if(error){
+    console.error("Automatic daily login reward could not be confirmed:",error.message);
+    return;
    }
+   // Credit happens automatically in the database once per Manila calendar day.
+   // Keep the login flow quiet; only refresh the wallet after the server responds.
    await refreshWallet(userId);
   })();
   return()=>{cancelled=true;};
@@ -571,7 +567,6 @@ export default function App(){
    <main className="mx-auto w-full max-w-6xl px-4 py-6 sm:px-6 lg:px-8">
     {activeView==="dashboard"&&<>
      <div className="mb-6"><p className="text-sm text-gray-500">Welcome to your rewards workspace.</p><h2 className="mt-1 text-2xl font-black text-gray-900">Your earning overview</h2></div>
-     <section className="panel mb-5 flex flex-wrap items-center justify-between gap-4 border border-amber-100 p-5 sm:p-6"><div className="flex items-center gap-3"><div className="rounded-2xl bg-amber-50 p-3 text-amber-600"><Gift size={26}/></div><div><p className="font-bold text-gray-900">Daily login reward</p><p className="text-sm text-gray-600">{dailyBonusMessage}</p></div></div><span className="rounded-full bg-amber-50 px-4 py-2 text-sm font-black text-amber-700">₱0.50 / day</span></section>
      {session&&<section className="panel mb-5 p-5 sm:p-6"><div className="flex items-center gap-3"><div className="rounded-xl bg-amber-50 p-3 text-amber-600"><Gift size={22}/></div><div><h3 className="font-bold text-gray-900">Redeem a reward code</h3><p className="text-sm text-gray-500">Enter a 6-digit code from the administrator.</p></div></div><form className="mt-4 flex flex-col gap-2 sm:flex-row" onSubmit={e=>{e.preventDefault();void redeemPromoCode();}}><input aria-label="Six-digit reward code" inputMode="numeric" pattern="[0-9]{6}" maxLength={6} value={promoCodeInput} onChange={e=>setPromoCodeInput(e.target.value.replace(/\D/g,"").slice(0,6))} placeholder="000000" className="min-w-0 flex-1 rounded-xl border border-rose-200 px-4 py-3 text-center font-mono text-xl tracking-[0.35em]"/><button disabled={promoBusy||promoCodeInput.length!==6} className="rounded-xl bg-rose-600 px-5 py-3 font-bold text-white disabled:opacity-50">{promoBusy?"Checking…":"Redeem code"}</button></form><p className="mt-2 text-xs text-gray-500">Each code can be redeemed once per account, while slots remain and before it expires.</p></section>}
      <div className="grid gap-4 md:grid-cols-2">
       <section className="panel p-5 sm:p-6"><div className="flex items-center justify-between"><div><p className="text-xs font-bold tracking-wide text-rose-600">AVAILABLE BALANCE</p><h2 className="mt-2 text-3xl font-black text-gray-900">{php(Number(wallet?.available_balance??0))}</h2><p className="mt-1 text-sm text-gray-500">Lifetime earned: {php(Number(wallet?.lifetime_earned??0))}</p></div><div className="rounded-2xl bg-rose-50 p-3 text-rose-600"><Wallet size={28}/></div></div></section>
