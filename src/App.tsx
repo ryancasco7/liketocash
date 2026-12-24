@@ -47,7 +47,7 @@ export default function App(){
    // Keep tapping available if browser storage is disabled.
   }
  }
- async function refreshDailyTapCount(userId:string){
+ async function refreshDailyTapCount(){
   if(!supabase)return;
   const {data,error}=await supabase.rpc("get_my_daily_tap_count");
   if(!error)setDailyTapCount(Number(data??0));
@@ -181,7 +181,7 @@ export default function App(){
    retryRef.current=null;
   }
   setPendingTaps(pendingRef.current);
-  void refreshDailyTapCount(userId);
+  void refreshDailyTapCount();
   let timer:number|undefined;
   async function begin(){
    setSessionReady(false);
@@ -223,7 +223,7 @@ export default function App(){
      pendingRef.current=Math.max(0,pendingRef.current-batch.count);
      setPendingTaps(pendingRef.current);
      const acceptedCount=Number(data.accepted_taps??batch!.count);
-     if(data.duplicate)void refreshDailyTapCount(userId);
+     if(data.duplicate)void refreshDailyTapCount();
      else setDailyTapCount(current=>current+acceptedCount);
      retryRef.current=null;
      persistTapQueue(userId);
